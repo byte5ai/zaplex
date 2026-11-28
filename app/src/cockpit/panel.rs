@@ -132,11 +132,11 @@ fn waiting_pulse_frame(elapsed: Duration, animate: bool) -> WaitingPulseFrame {
     }
 }
 
-fn waiting_pulse_should_animate(reduce_motion: bool, window_focused: bool) -> bool {
+pub(crate) fn waiting_pulse_should_animate(reduce_motion: bool, window_focused: bool) -> bool {
     !reduce_motion && window_focused
 }
 
-struct WaitingPulseElement {
+pub(crate) struct WaitingPulseElement {
     color: ColorU,
     animate: bool,
     started_at: Instant,
@@ -145,7 +145,7 @@ struct WaitingPulseElement {
 }
 
 impl WaitingPulseElement {
-    fn new(color: ColorU, animate: bool) -> Self {
+    pub(crate) fn new(color: ColorU, animate: bool) -> Self {
         Self {
             color,
             animate,

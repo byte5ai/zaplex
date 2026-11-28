@@ -9,7 +9,7 @@
 //! appear here.
 //!
 //! It is deliberately an *inbox you clear without dread*, not an alarm: neutral
-//! copy, no red, the same calm `✋` glyph the cockpit's Conductor uses.
+//! copy, no red, the same calm waiting glyph the cockpit's Conductor uses.
 //! Selecting a row **jumps to that agent** through the cockpit's shared,
 //! state-aware [`WorkspaceAction::AttachFleetSession`] route. A known live pane
 //! is focused, a dormant session is resumed, and an unlocated live session is
@@ -172,7 +172,7 @@ impl AttentionInbox {
             let mut row = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(8.0)
-                // The one attention amber every ✋ shares — calm, never
+                // The one attention amber every waiting glyph shares — calm, never
                 // alarm-red — in the shared fixed-width glyph column.
                 .with_child(glyph_cell(
                     zaplex_cockpit::GLYPH_WAITING,

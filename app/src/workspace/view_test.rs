@@ -8027,3 +8027,15 @@ fn cancelling_classic_ssh_setup_closes_the_attempt_without_a_replacement_surface
 #[cfg(test)]
 #[path = "view/worktree_modal_focus_tests.rs"]
 mod worktree_modal_focus_tests;
+
+#[test]
+fn test_update_pill_shows_for_every_ready_update_without_avatar() {
+    // Zaplex has no avatar in the tab bar and its GitHub updater never marks a
+    // release as prominent: the pill is the only title-bar update signal.
+    assert!(should_show_update_pill(true, true, false, false));
+    // Nothing to install, nothing to show.
+    assert!(!should_show_update_pill(false, true, false, true));
+    // With an avatar, a non-prominent update stays a dot on the avatar.
+    assert!(!should_show_update_pill(true, true, true, false));
+    assert!(should_show_update_pill(true, true, true, true));
+}
