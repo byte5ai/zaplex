@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Serve a per-run Linux acceptance target through a public TCP relay.
+
+Runs as root on an ephemeral GitHub-hosted runner. The macOS exploration job
+derives the same relay ports and pins this target's host key; the tunnel stays
+up until that job's cleanup leaves the finish marker. Relay ports, keys and
+tool output never enter the public log.
+"""
+
+import os
+from pathlib import Path
+import pwd
+import runpy
+import subprocess
+import sys
+import time
+
+SCRIPT = runpy.run_path(str(Path(__file__).with_name("remote-target")))
+LOCAL_PORT = "2222"
+# A tunnel still running after this long holds its relay port.
+TUNNEL_SETTLE = 5
+
+
+def run(args):
+    subprocess.run(args, check=True, stdin=subprocess.DEVNULL,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+
+
+def main():
+    assert os.environ["GITHUB_REF"] == "refs/heads/main"
+    assert os.geteuid() == 0
+    bore = Path(sys.argv[1])
+    run_id = os.environ["GITHUB_RUN_ID"]
+    assert run_id.isdecimal()
+    relay = os.environ["REMOTE_TARGET_RELAY"]
+    secret = os.environ["REMOTE_TARGET_PORT_SECRET"]
+    assert secret.strip(), "missing REMOTE_TARGET_PORT_SECRET"
+    client_key = os.environ["REMOTE_TARGET_CLIENT_PUBKEY"].strip()
+    assert client_key.startswith("ssh-ed25519 "), "unexpected client key format"
+    ports = SCRIPT["relay_ports"](secret, run_id)
+    SCRIPT["mask"](ports)
+
+    private = Path(os.environ["RUNNER_TEMP"]) / "target-private"
+    private.mkdir(mode=0o700)
+    host_key = private / "host-key"
+    host_key.write_text(os.environ["REMOTE_TARGET_HOST_KEY"].strip() + "\n")
+    host_key.chmod(0o600)
+
+    # Fresh account without app data; '*' keeps it usable for keys only.
+    run(["useradd", "--create-home", "--shell", "/bin/bash", "tester"])
+    run(["usermod", "--password", "*", "tester"])
+    account = pwd.getpwnam("tester")
+    home = Path(account.pw_dir)
+    ssh = home / ".ssh"
+    ssh.mkdir(mode=0o700)
+    (ssh / "authorized_keys").write_text(client_key + "\n")
+    (ssh / "authorized_keys").chmod(0o600)
+    for path in (ssh, ssh / "authorized_keys"):
+        os.chown(path, account.pw_uid, account.pw_gid)
+
+    # Separate daemon on loopback only; the relay tunnel is its sole way in.
+    config = private / "sshd_config"
+    config.write_text(
+        f"Port {LOCAL_PORT}\nListenAddress 127.0.0.1\nHostKey {host_key}\n"
+        f"PidFile {private / 'sshd.pid'}\nAllowUsers tester\nPermitRootLogin no\n"
+        "PubkeyAuthentication yes\nPasswordAuthentication no\n"
+        "KbdInteractiveAuthentication no\nUsePAM no\nX11Forwarding no\n"
+        "AuthorizedKeysFile .ssh/authorized_keys\n")
+    Path("/run/sshd").mkdir(mode=0o755, exist_ok=True)
+    run(["/usr/sbin/sshd", "-t", "-f", str(config)])
+    log = (private / "target.log").open("ab")
+    sshd = subprocess.Popen(["/usr/sbin/sshd", "-D", "-f", str(config), "-E", str(private / "sshd.log")],
+                            stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+
+    # The relay refuses a port another tunnel holds; try the shared sequence in order.
+    tunnel = None
+    for port in ports:
+        candidate = subprocess.Popen(
+            [str(bore), "local", LOCAL_PORT, "--local-host", "127.0.0.1",
+             "--to", relay, "--port", str(port)],
+            stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+        time.sleep(TUNNEL_SETTLE)
+        if candidate.poll() is None:
+            tunnel = candidate
+            break
+    if tunnel is None:
+        sshd.terminate()
+        print("No relay port available; the macOS job cannot reach the target.", file=sys.stderr)
+        sys.exit(1)
+    print("Target reachable through the relay; waiting for the exploration cleanup.", flush=True)
+
+    finished = home / "acceptance-finished"
+    try:
+        while True:
+            if finished.is_file() and finished.read_text().strip() == run_id:
+                print("Exploration cleanup finished; stopping target.", flush=True)
+                return
+            for name, process in (("relay tunnel", tunnel), ("sshd", sshd)):
+                if process.poll() is not None:
+                    print(f"{name} stopped before the exploration cleanup.", file=sys.stderr)
+                    sys.exit(1)
+            time.sleep(5)
+    finally:
+        for process in (tunnel, sshd):
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=10)
+
+
+if __name__ == "__main__":
+    main()

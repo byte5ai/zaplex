@@ -90,6 +90,39 @@ jobs:
           path: gui-diagnosis.json
           if-no-files-found: error
 
+  # Per-run Linux SSH target; reached by the explore job through a public TCP relay.
+  remote_target:
+    needs: verify
+    if: inputs.remote_target
+    runs-on: ubuntu-24.04
+    # Hang protection only; the target stops once the explore job's cleanup marks it finished.
+    timeout-minutes: 120
+    permissions: {}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Verify target fixture on Linux
+        run: python3 script/macos/gui-tests/remote-target-tests
+      - name: Fetch pinned relay client
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/bore"
+          mkdir "$dir"
+          curl -fsSL --proto '=https' -o "$dir/bore.tar.gz" \
+            https://github.com/ekzhang/bore/releases/download/v0.6.0/bore-v0.6.0-x86_64-unknown-linux-musl.tar.gz
+          echo "e484d1e3acba77169b773f31a5bfb34192d4b660f44a094a658a2522cd2270f7  $dir/bore.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/bore.tar.gz" -C "$dir" bore
+      - name: Serve isolated target through the relay
+        env:
+          REMOTE_TARGET_RELAY: bore.pub
+          REMOTE_TARGET_PORT_SECRET: ${{ secrets.REMOTE_TARGET_PORT_SECRET }}
+          REMOTE_TARGET_HOST_KEY: ${{ secrets.REMOTE_TARGET_HOST_KEY }}
+          REMOTE_TARGET_CLIENT_PUBKEY: ${{ vars.REMOTE_TARGET_CLIENT_PUBKEY }}
+        run: >-
+          sudo --preserve-env=GITHUB_REF,GITHUB_RUN_ID,RUNNER_TEMP,REMOTE_TARGET_RELAY,REMOTE_TARGET_PORT_SECRET,REMOTE_TARGET_HOST_KEY,REMOTE_TARGET_CLIENT_PUBKEY
+          python3 script/macos/gui-tests/remote-target-host "$RUNNER_TEMP/bore/bore"
+
   explore:
     needs: verify
     # ci-lint: allow-CI006  Main-only manual exploration in an ephemeral VM
@@ -134,10 +167,10 @@ jobs:
       - name: Prepare isolated remote target
         if: inputs.remote_target
         env:
-          MACRUNNER_TEST_SSH_KEY: ${{ secrets.MACRUNNER_TEST_SSH_KEY }}
-          MACRUNNER_TEST_KNOWN_HOSTS: ${{ secrets.MACRUNNER_TEST_KNOWN_HOSTS }}
-          MACRUNNER_TEST_HOST: ${{ secrets.MACRUNNER_TEST_HOST }}
-          MACRUNNER_TEST_PORT: ${{ secrets.MACRUNNER_TEST_PORT }}
+          REMOTE_TARGET_RELAY: bore.pub
+          REMOTE_TARGET_PORT_SECRET: ${{ secrets.REMOTE_TARGET_PORT_SECRET }}
+          REMOTE_TARGET_CLIENT_KEY: ${{ secrets.REMOTE_TARGET_CLIENT_KEY }}
+          REMOTE_TARGET_HOST_PUBKEY: ${{ vars.REMOTE_TARGET_HOST_PUBKEY }}
         run: python3 script/macos/gui-tests/remote-target prepare
       - name: Allow bounded live interaction
         run: |

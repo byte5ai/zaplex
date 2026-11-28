@@ -7,6 +7,7 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 LINUX_JOBS = {
     ("build-remote-server.yml", "build_remote_server"),
+    ("gui-explore.yml", "remote_target"),
     ("live-sftp-safety.yml", "live_sftp_safety"),
     ("test-dispatch.yml", "test_linux"),
     ("test-dmg.yml", "build_remote_server"),
