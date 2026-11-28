@@ -30,7 +30,7 @@ use warpui::elements::{
     ParentElement, ParentOffsetBounds, Radius, SavePosition, ScrollStateHandle, Scrollable,
     ScrollableElement, ScrollbarWidth, Shrinkable, Stack, Text, UniformList, UniformListState,
 };
-use warpui::modals::{AlertDialogWithCallbacks, ModalButton};
+use warpui::modals::{AlertDialogWithCallbacks, ModalButton, ViewModalCallback};
 use warpui::platform::{Cursor, FilePickerConfiguration, SaveFilePickerConfiguration};
 use warpui::r#async::{SpawnedFutureHandle, Timer};
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
@@ -1438,31 +1438,7 @@ impl ServerFileBrowserView {
         self.dismiss_context_menu(ctx);
         self.selected_index = Some(index);
 
-        let is_directory = entry.kind == FileSystemEntryKind::Directory;
-        let info = if is_directory {
-            crate::t!("server-file-browser-delete-info-directory")
-        } else {
-            crate::t!("server-file-browser-delete-info-file")
-        };
-        let path = entry.path.clone();
-
-        let dialog = AlertDialogWithCallbacks::for_view(
-            crate::t!("server-file-browser-delete-title", name = entry.name),
-            info,
-            vec![
-                ModalButton::for_view(
-                    crate::t!("common-delete"),
-                    move |me: &mut ServerFileBrowserView, ctx| {
-                        me.delete_entry_confirmed(path.clone(), is_directory, ctx);
-                    },
-                ),
-                ModalButton::for_view(
-                    crate::t!("common-cancel"),
-                    |_: &mut ServerFileBrowserView, _| {},
-                ),
-            ],
-            |_, _| {},
-        );
+        let dialog = delete_entry_dialog(&entry);
         ctx.show_native_platform_modal(dialog);
     }
 
@@ -2346,20 +2322,8 @@ impl ServerFileBrowserView {
             crate::t!("server-file-browser-upload-conflict-title"),
             conflict_summary,
             vec![
-                ModalButton::for_view(
-                    crate::t!("server-file-browser-upload-conflict-overwrite"),
-                    move |me: &mut ServerFileBrowserView, ctx| {
-                        me.begin_upload_batch(
-                            client_for_overwrite,
-                            remote_directory_for_overwrite,
-                            pending_files_for_overwrite,
-                            directory_roots_for_overwrite,
-                            UploadConflictPolicy::OverwriteAll,
-                            conflicts_for_overwrite,
-                            ctx,
-                        );
-                    },
-                ),
+                // Skipping comes first: the native alert makes its first button the
+                // Return-key default, and Return must never overwrite existing files.
                 ModalButton::for_view(
                     crate::t!("server-file-browser-upload-conflict-skip"),
                     move |me: &mut ServerFileBrowserView, ctx| {
@@ -2370,6 +2334,20 @@ impl ServerFileBrowserView {
                             directory_roots_for_skip,
                             UploadConflictPolicy::SkipExisting,
                             conflicts_for_skip,
+                            ctx,
+                        );
+                    },
+                ),
+                ModalButton::for_view(
+                    crate::t!("server-file-browser-upload-conflict-overwrite"),
+                    move |me: &mut ServerFileBrowserView, ctx| {
+                        me.begin_upload_batch(
+                            client_for_overwrite,
+                            remote_directory_for_overwrite,
+                            pending_files_for_overwrite,
+                            directory_roots_for_overwrite,
+                            UploadConflictPolicy::OverwriteAll,
+                            conflicts_for_overwrite,
                             ctx,
                         );
                     },
@@ -2770,6 +2748,14 @@ impl ServerFileBrowserView {
             crate::t!("server-file-browser-download-conflict-title"),
             summary,
             vec![
+                // Skipping comes first: the native alert makes its first button the
+                // Return-key default, and Return must never overwrite existing files.
+                ModalButton::for_view(
+                    crate::t!("server-file-browser-download-conflict-skip"),
+                    move |me: &mut ServerFileBrowserView, ctx| {
+                        me.begin_download_plan(client, skip_plan, &skip_conflicts, false, ctx);
+                    },
+                ),
                 ModalButton::for_view(
                     crate::t!("server-file-browser-download-conflict-overwrite"),
                     move |me: &mut ServerFileBrowserView, ctx| {
@@ -2780,12 +2766,6 @@ impl ServerFileBrowserView {
                             true,
                             ctx,
                         );
-                    },
-                ),
-                ModalButton::for_view(
-                    crate::t!("server-file-browser-download-conflict-skip"),
-                    move |me: &mut ServerFileBrowserView, ctx| {
-                        me.begin_download_plan(client, skip_plan, &skip_conflicts, false, ctx);
                     },
                 ),
                 ModalButton::for_view(
@@ -6339,6 +6319,41 @@ fn bound_remote_session_id(
     is_session_connected(session_id).then_some(session_id)
 }
 
+/// Confirmation for deleting a remote entry. The native alert makes its first
+/// button the Return-key default, so Cancel comes first: a stray Return must
+/// never delete anything on the server.
+fn delete_entry_dialog(
+    entry: &ServerFileBrowserEntry,
+) -> AlertDialogWithCallbacks<ViewModalCallback<ServerFileBrowserView>> {
+    let is_directory = entry.kind == FileSystemEntryKind::Directory;
+    let info = if is_directory {
+        crate::t!("server-file-browser-delete-info-directory")
+    } else {
+        crate::t!("server-file-browser-delete-info-file")
+    };
+    let path = entry.path.clone();
+    AlertDialogWithCallbacks::for_view(
+        crate::t!(
+            "server-file-browser-delete-title",
+            name = entry.name.clone()
+        ),
+        info,
+        vec![
+            ModalButton::for_view(
+                crate::t!("common-cancel"),
+                |_: &mut ServerFileBrowserView, _| {},
+            ),
+            ModalButton::for_view(
+                crate::t!("common-delete"),
+                move |me: &mut ServerFileBrowserView, ctx| {
+                    me.delete_entry_confirmed(path.clone(), is_directory, ctx);
+                },
+            ),
+        ],
+        |_, _| {},
+    )
+}
+
 #[cfg(test)]
 #[path = "server_file_browser_transfer_tests.rs"]
 mod transfer_tests;
@@ -6361,6 +6376,23 @@ mod tests {
             modified_epoch_millis: None,
             depth,
         }
+    }
+
+    #[test]
+    fn delete_dialog_makes_cancel_the_return_key_default() {
+        crate::i18n::init(Some("en"));
+        let dialog = delete_entry_dialog(&entry(
+            "/srv/data/report.txt",
+            "report.txt",
+            FileSystemEntryKind::File,
+            0,
+        ));
+        let titles = dialog
+            .button_data
+            .iter()
+            .map(|button| button.title.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(titles, vec!["Cancel", "Delete"]);
     }
 
     #[test]

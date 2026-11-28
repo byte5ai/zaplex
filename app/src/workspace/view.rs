@@ -18762,18 +18762,8 @@ impl Workspace {
                 ctx.notify();
             }
             CloseSessionConfirmationEvent::CloseSession {
-                dont_show_again,
                 open_confirmation_source,
             } => {
-                if *dont_show_again {
-                    if let Err(e) = SessionSettings::handle(ctx).update(ctx, |settings, ctx| {
-                        settings.should_confirm_close_session.set_value(false, ctx)
-                    }) {
-                        log::error!(
-                            "Failed to set should_confirm_close_session setting to false: {e}"
-                        );
-                    };
-                }
                 match *open_confirmation_source {
                     OpenDialogSource::CloseTab { tab_index } => {
                         self.remove_tab_and_sync_agent_conversations(tab_index, true, true, ctx);

@@ -2190,7 +2190,6 @@ fn test_close_pinned_tab_confirmation_dialog() {
             );
             workspace.handle_close_session_confirmation_dialog_event(
                 &CloseSessionConfirmationEvent::CloseSession {
-                    dont_show_again: false,
                     open_confirmation_source: OpenDialogSource::CloseTab { tab_index: 0 },
                 },
                 ctx,
@@ -2423,7 +2422,6 @@ fn test_close_other_tabs_confirmation_dialog() {
             // User confirms.
             workspace.handle_close_session_confirmation_dialog_event(
                 &CloseSessionConfirmationEvent::CloseSession {
-                    dont_show_again: false,
                     open_confirmation_source: OpenDialogSource::CloseOtherTabs { tab_index: 2 },
                 },
                 ctx,
@@ -2462,53 +2460,6 @@ fn test_close_tabs_right_does_not_prompt_when_pinned_tab_is_retained() {
                 workspace.get_pane_group_view(0).unwrap().id(),
                 pinned_tab_id
             );
-        });
-    });
-}
-
-#[test]
-fn test_confirmation_dialog_dont_show_again_keeps_pinned_tab_protection() {
-    App::test((), |mut app| async move {
-        initialize_app(&mut app);
-        app.update(disable_quit_warning);
-
-        let workspace = mock_workspace(&mut app);
-        setup_pinned_tab_confirmation_test(&workspace, &mut app);
-
-        workspace.update(&mut app, |workspace, ctx| {
-            // Close the pinned tab; the dialog comes up.
-            workspace.handle_action(&WorkspaceAction::CloseTab(0), ctx);
-            assert!(
-                workspace
-                    .current_workspace_state
-                    .is_close_session_confirmation_dialog_open
-            );
-
-            // User confirms, checking "Don't show again".
-            workspace.handle_close_session_confirmation_dialog_event(
-                &CloseSessionConfirmationEvent::CloseSession {
-                    dont_show_again: true,
-                    open_confirmation_source: OpenDialogSource::CloseTab { tab_index: 0 },
-                },
-                ctx,
-            );
-            assert!(
-                !workspace
-                    .current_workspace_state
-                    .is_close_session_confirmation_dialog_open
-            );
-            assert_eq!(workspace.tab_count(), 2);
-
-            assert_eq!(workspace.set_tab_pinned(1, true, ctx), Some(0));
-
-            // "Don't show again" must not disable the pinned-tab safeguard.
-            workspace.handle_action(&WorkspaceAction::CloseTab(0), ctx);
-            assert!(
-                workspace
-                    .current_workspace_state
-                    .is_close_session_confirmation_dialog_open
-            );
-            assert_eq!(workspace.tab_count(), 2);
         });
     });
 }

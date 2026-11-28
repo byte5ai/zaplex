@@ -305,7 +305,6 @@ common-skip-for-now = Vorerst überspringen
 common-never = Nie
 common-save-changes = Änderungen speichern
 common-do-not-show-again = Nicht mehr anzeigen
-common-dont-show-again-with-period = Nicht mehr anzeigen.
 common-refresh = Aktualisieren
 common-resource-not-found-or-access-denied = Ressource nicht gefunden oder Zugriff verweigert
 
@@ -460,7 +459,8 @@ search-filter-display-blocks = Blöcke
 workspace-new-session-cloud-oz = Agent-Tab
 workspace-new-session-local-docker-sandbox = Lokale Docker-Sandbox
 workspace-tab-configs-tooltip = Tab-Konfigurationen
-workspace-close-session = Session schließen
+workspace-close-pinned-tab-title = Angehefteten Tab schließen?
+workspace-close-pinned-tab-body = Der Tab ist angeheftet, damit er nicht versehentlich geschlossen wird.
 workspace-restart-app-and-update-now = App neu starten und jetzt aktualisieren
 
 # ── Vertikale Tabs: Pane-Arten ───────────────────────────────────────────────
