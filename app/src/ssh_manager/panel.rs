@@ -12,22 +12,26 @@
 //! Visual polish follows the spacing rhythm in `app/src/drive/index.rs` (16 px indentation and
 //! compact row padding).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
 use diesel::{sqlite::SqliteConnection, Connection};
-use pathfinder_geometry::vector::Vector2F;
+use pathfinder_geometry::vector::{vec2f, Vector2F};
+use warp_core::ui::color::coloru_with_opacity;
 use warp_core::ui::theme::color::internal_colors;
+use warp_util::path::user_friendly_path;
 use warpui::elements::{
-    AcceptedByDropTarget, Border, ChildAnchor, ChildView, ClippedScrollStateHandle,
+    AcceptedByDropTarget, Align, Border, ChildAnchor, ChildView, ClippedScrollStateHandle,
     ClippedScrollable, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Dismiss,
-    Draggable, DraggableState, DropTarget, DropTargetData, Element, Empty, Expanded,
+    Draggable, DraggableState, DropShadow, DropTarget, DropTargetData, Element, Empty, Expanded,
     Fill as ElementFill, Flex, Hoverable, MainAxisAlignment, MainAxisSize, MouseStateHandle,
-    OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds, Radius, SavePosition,
-    ScrollTarget, ScrollToPositionMode, ScrollbarWidth, Shrinkable, Stack, Text,
+    OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds, PositionedElementAnchor,
+    PositionedElementOffsetBounds, Radius, SavePosition, ScrollTarget, ScrollToPositionMode,
+    ScrollbarWidth, Shrinkable, Stack, Text,
 };
+use warpui::fonts::{Properties, Weight};
 use warpui::keymap::FixedBinding;
 use warpui::platform::Cursor;
 use warpui::r#async::FutureExt;
@@ -97,6 +101,12 @@ const CONTEXT_MENU_ITEM_PADDING_V: f32 = 7.0;
 const CONTEXT_MENU_ITEM_PADDING_H: f32 = 12.0;
 const MAX_CONTEXT_MENU_ITEMS: usize = 7;
 const SSH_PANEL_POSITION_ID: &str = "ssh_manager_panel_root";
+const ADD_HOST_BUTTON_POSITION_ID: &str = "ssh_manager_add_host_button";
+/// Fixed size of the "Add a host" popover: it floats over the saved tree and
+/// never pushes it down.
+const ADD_POPOVER_WIDTH: f32 = 340.0;
+const ADD_POPOVER_LIST_MAX_HEIGHT: f32 = 300.0;
+const ADD_CHECKBOX_SIZE: f32 = 14.0;
 const DELETE_CONFIRM_BODY_MAX_HEIGHT: f32 = 320.0;
 const TAILSCALE_DISCOVERY_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -711,6 +721,11 @@ pub fn init(app: &mut AppContext) {
             SshManagerPanelAction::RefreshFocused,
             id!("SshManagerPanelNavigation"),
         ),
+        FixedBinding::new(
+            "escape",
+            SshManagerPanelAction::CloseAddPopover,
+            id!("SshManagerPanelNavigation"),
+        ),
     ]);
 }
 
@@ -796,18 +811,22 @@ pub enum SshManagerPanelAction {
     DoubleClick(String),
     /// Right-click a server → "File management": open the SFTP file browser pane.
     OpenSftp,
-    /// Toolbar "+": open/close the guided "Add a host" block (blank server +
+    /// Toolbar "+": open the "Add a host" popover (blank server, Tailscale and
     /// on-demand `~/.ssh/config` suggestions). The saved list stays untouched
     /// until the user explicitly creates or imports.
-    ToggleAddMode,
-    /// "Candidates" section: copy one candidate from `~/.ssh/config` into the saved tree.
-    ImportCandidate {
+    OpenAddPopover,
+    /// Close the "Add a host" popover without adding anything.
+    CloseAddPopover,
+    /// Tick or untick one `~/.ssh/config` candidate for the bulk import.
+    ToggleCandidateSelection {
         alias: String,
     },
+    /// Copy every ticked candidate from `~/.ssh/config` into the saved tree.
+    ImportSelectedCandidates,
+    /// Show or hide the candidates that are already in the saved tree.
+    ToggleExistingCandidates,
     /// Re-read `~/.ssh/config` (after the user edits the config and clicks the Refresh button).
     RefreshCandidates,
-    /// Collapse/expand the "Candidates" section (manually collapse when the list is long).
-    ToggleCandidatesSection,
 }
 
 #[derive(Clone, Debug)]
@@ -899,6 +918,45 @@ struct CandidateRowFields<'a> {
     added: bool,
 }
 
+/// Hosts that serve git over SSH rather than giving a shell. They come from
+/// `~/.ssh/config` like servers, so the add popover marks them and they are
+/// never ticked by accident.
+const GIT_SERVICE_HOSTS: &[&str] = &[
+    "github.com",
+    "gitlab.com",
+    "bitbucket.org",
+    "codeberg.org",
+    "ssh.dev.azure.com",
+];
+
+fn is_git_service_endpoint(user: Option<&str>, hostname: Option<&str>) -> bool {
+    user == Some("git")
+        || hostname.is_some_and(|host| {
+            let host = host.to_ascii_lowercase();
+            GIT_SERVICE_HOSTS
+                .iter()
+                .any(|service| host == *service || host.ends_with(&format!(".{service}")))
+        })
+}
+
+/// `user@host:port` for a candidate, each part only when the config sets it.
+fn candidate_endpoint_label(
+    user: Option<&str>,
+    hostname: Option<&str>,
+    port: Option<u16>,
+) -> Option<String> {
+    let mut label = match (user, hostname) {
+        (Some(user), Some(host)) => format!("{user}@{host}"),
+        (Some(user), None) => user.to_string(),
+        (None, Some(host)) => host.to_string(),
+        (None, None) => String::new(),
+    };
+    if let Some(port) = port {
+        label.push_str(&format!(":{port}"));
+    }
+    (!label.is_empty()).then_some(label)
+}
+
 /// Theme color pair — imported rows use muted, normal rows use main.
 #[derive(Copy, Clone)]
 struct CandidateRowColors {
@@ -980,21 +1038,23 @@ pub struct SshManagerPanel {
     candidates: ModelHandle<CandidatesViewModel>,
     /// Hover state for each candidate row (key = alias).
     candidate_row_states: HashMap<String, MouseStateHandle>,
-    /// Hover state for each candidate row's "+" / "Added" button (key = alias).
-    candidate_add_states: HashMap<String, MouseStateHandle>,
-    /// Hover state for the section header's Refresh / Toggle buttons.
+    /// Hover state for the section header's Refresh button.
     candidates_refresh_btn: MouseStateHandle,
-    candidates_toggle_btn: MouseStateHandle,
-    /// "Add a host" guided block is open (toggled by the toolbar "+").
+    /// "Add a host" popover is open (opened by the toolbar "+").
     /// The `~/.ssh/config` suggestions are shown **only** while this is true, so
     /// nothing unsolicited ever appears in the saved list (PRODUCT decision:
     /// suggestions on-demand-when-adding, not always-on).
     adding_mode: bool,
-    /// Hover state for the "Create a blank server" button in the add block.
+    /// Candidate aliases ticked for the bulk import in the popover.
+    add_selection: HashSet<String>,
+    /// The popover also lists candidates that are already in the saved tree.
+    add_show_existing: bool,
+    add_popover_scroll: ClippedScrollStateHandle,
+    /// Hover state for the popover's footer buttons and its close button.
     add_blank_btn: MouseStateHandle,
-    /// Hover state for the "Discover Tailscale hosts" button in the add block.
     add_tailscale_btn: MouseStateHandle,
-    /// Hover state for the "Cancel" button in the add block.
+    add_import_btn: MouseStateHandle,
+    add_existing_toggle_btn: MouseStateHandle,
     add_cancel_btn: MouseStateHandle,
 
     // --- Adopt-sidebar: per-host running daemon sessions (multi-session) ---
@@ -1119,8 +1179,8 @@ impl SshManagerPanel {
             ),
             add_server_btn: CompactRowAction::new(
                 Icon::Plus,
-                crate::t!("workspace-left-panel-ssh-manager-menu-new-server"),
-                SshManagerPanelAction::ToggleAddMode,
+                crate::t!("workspace-left-panel-ssh-manager-add-heading"),
+                SshManagerPanelAction::OpenAddPopover,
                 ctx,
             ),
             collapse_all_btn: CompactRowAction::new(
@@ -1167,12 +1227,15 @@ impl SshManagerPanel {
             rename_state: None,
             candidates,
             candidate_row_states: HashMap::new(),
-            candidate_add_states: HashMap::new(),
             candidates_refresh_btn: MouseStateHandle::default(),
-            candidates_toggle_btn: MouseStateHandle::default(),
             adding_mode: false,
+            add_selection: HashSet::new(),
+            add_show_existing: false,
+            add_popover_scroll: ClippedScrollStateHandle::default(),
             add_blank_btn: MouseStateHandle::default(),
             add_tailscale_btn: MouseStateHandle::default(),
+            add_import_btn: MouseStateHandle::default(),
+            add_existing_toggle_btn: MouseStateHandle::default(),
             add_cancel_btn: MouseStateHandle::default(),
             host_session_inventories: HashMap::new(),
             sessions_expanded: std::collections::HashSet::new(),
@@ -1581,11 +1644,10 @@ impl SshManagerPanel {
             aliases.iter().map(|s| s.as_str()).collect();
         self.candidate_row_states
             .retain(|k, _| alias_set.contains(k.as_str()));
-        self.candidate_add_states
-            .retain(|k, _| alias_set.contains(k.as_str()));
+        self.add_selection
+            .retain(|k| alias_set.contains(k.as_str()));
         for a in aliases {
-            self.candidate_row_states.entry(a.clone()).or_default();
-            self.candidate_add_states.entry(a).or_default();
+            self.candidate_row_states.entry(a).or_default();
         }
     }
 
@@ -1625,15 +1687,63 @@ impl SshManagerPanel {
     /// — so any schema change to that SQLite row is automatically followed by the import path.
     /// On completion it emits `OpenServerEditor` (same as manual creation) + broadcasts
     /// `SshTreeChangedEvent::TreeChanged` so the `Added` badge flips immediately.
-    fn on_import_candidate(&mut self, alias: String, ctx: &mut ViewContext<Self>) {
-        // Picking a suggestion is an explicit, deliberate add — close the add block.
-        self.adding_mode = false;
+    /// Bulk import of the ticked `~/.ssh/config` candidates, in config order.
+    /// A single import opens the new server's editor like a manual add; a bulk
+    /// import only selects the last new host.
+    fn on_import_selected_candidates(&mut self, ctx: &mut ViewContext<Self>) {
+        let aliases: Vec<String> = self
+            .candidates
+            .as_ref(ctx)
+            .rows()
+            .into_iter()
+            .filter_map(|row| match row {
+                CandidateRow::Candidate { alias, added, .. }
+                    if !added && self.add_selection.contains(&alias) =>
+                {
+                    Some(alias)
+                }
+                CandidateRow::Candidate { .. }
+                | CandidateRow::Header { .. }
+                | CandidateRow::NotFound { .. }
+                | CandidateRow::Empty { .. }
+                | CandidateRow::Error { .. } => None,
+            })
+            .collect();
+        if aliases.is_empty() {
+            return;
+        }
+        // Importing is an explicit, deliberate add — close the popover.
+        self.close_add_popover();
+        let new_ids: Vec<String> = aliases
+            .iter()
+            .filter_map(|alias| self.import_candidate(alias, ctx))
+            .collect();
+        let Some(last_id) = new_ids.last().cloned() else {
+            ctx.notify();
+            return;
+        };
+        self.selected_id = Some(last_id.clone());
+        self.focused_row = Some(FocusedRow::Node(last_id.clone()));
+        self.refresh_tree(ctx);
+        if new_ids.len() == 1 {
+            // Consistent with manual creation: open the central editor pane so the user can fill in the password / tweak fields.
+            ctx.emit(SshManagerPanelEvent::OpenServerEditor { node_id: last_id });
+        }
+        // Broadcast the tree change — the candidates' added_aliases refreshes from it.
+        SshTreeChangedNotifier::handle(ctx).update(ctx, |_, ctx| {
+            ctx.emit(SshTreeChangedEvent::TreeChanged);
+        });
+    }
+
+    /// Copies one `~/.ssh/config` candidate into the saved tree and returns the
+    /// new node id. Errors are reported to the user and yield `None`.
+    fn import_candidate(&mut self, alias: &str, ctx: &mut ViewContext<Self>) -> Option<String> {
         let candidate = self
             .candidates
-            .read(ctx, |vm, _| vm.find_candidate(&alias).cloned());
+            .read(ctx, |vm, _| vm.find_candidate(alias).cloned());
         let Some(c) = candidate else {
-            log::warn!("ssh_manager: ImportCandidate alias not found: {alias}");
-            return;
+            log::warn!("ssh_manager: import candidate alias not found: {alias}");
+            return None;
         };
         let path_display = self
             .candidates
@@ -1646,7 +1756,7 @@ impl SshManagerPanel {
                 ctx.emit(SshManagerPanelEvent::PersistenceError(
                     endpoint_validation_message(error),
                 ));
-                return;
+                return None;
             }
         };
         let auth_type = if c.identity_file.is_some() {
@@ -1691,41 +1801,37 @@ impl SshManagerPanel {
             )?)
         });
         match result {
-            Ok(node) => {
-                let new_id = node.id.clone();
-                self.selected_id = Some(new_id.clone());
-                self.focused_row = Some(FocusedRow::Node(new_id.clone()));
-                self.refresh_tree(ctx);
-                // Consistent with manual creation: open the central editor pane so the user can fill in the password / tweak fields.
-                ctx.emit(SshManagerPanelEvent::OpenServerEditor { node_id: new_id });
-                // Broadcast the tree change — the Candidates section's added_aliases refreshes from it.
-                SshTreeChangedNotifier::handle(ctx).update(ctx, |_, ctx| {
-                    ctx.emit(SshTreeChangedEvent::TreeChanged);
-                });
-            }
+            Ok(node) => Some(node.id),
             Err(e) => {
                 log::error!("ssh_manager: import candidate failed: {e:?}");
                 ctx.emit(SshManagerPanelEvent::PersistenceError(e.to_string()));
+                None
             }
         }
     }
 
-    /// Toolbar "+" — toggle the guided "Add a host" block. When opening, re-read
-    /// `~/.ssh/config` so the suggestions reflect the current file (the user may
-    /// have edited it since the panel mounted). Closing is a pure UI toggle; it
-    /// never touches the saved list.
-    fn on_toggle_add_mode(&mut self, ctx: &mut ViewContext<Self>) {
-        self.adding_mode = !self.adding_mode;
-        if self.adding_mode {
-            self.candidates.update(ctx, |vm, ctx| vm.refresh(ctx));
-            self.sync_candidate_row_states(ctx);
-        }
+    /// Toolbar "+" — open the "Add a host" popover. Re-reads `~/.ssh/config` so
+    /// the suggestions reflect the current file (the user may have edited it
+    /// since the panel mounted). A click on "+" while the popover is open first
+    /// dismisses it as an outside click, so "+" always (re)opens it.
+    fn on_open_add_popover(&mut self, ctx: &mut ViewContext<Self>) {
+        self.adding_mode = true;
+        self.add_selection.clear();
+        self.add_show_existing = false;
+        self.candidates.update(ctx, |vm, ctx| vm.refresh(ctx));
+        self.sync_candidate_row_states(ctx);
         ctx.notify();
     }
 
-    fn on_add_server(&mut self, ctx: &mut ViewContext<Self>) {
-        // Either path out of the add block (create blank / import) closes it.
+    /// Closing is a pure UI change; it never touches the saved list.
+    fn close_add_popover(&mut self) {
         self.adding_mode = false;
+        self.add_selection.clear();
+    }
+
+    fn on_add_server(&mut self, ctx: &mut ViewContext<Self>) {
+        // Either path out of the add popover (create blank / import) closes it.
+        self.close_add_popover();
         let parent = self.parent_for_new_node();
         let info_template = SshServerInfo::new_default(String::new());
         let base_name = crate::t!("workspace-left-panel-ssh-manager-default-server-name");
@@ -1764,7 +1870,7 @@ impl SshManagerPanel {
         if self.tailscale_discovery_in_flight {
             return;
         }
-        self.adding_mode = false;
+        self.close_add_popover();
         self.tailscale_discovery_in_flight = true;
         let parent = self.parent_for_new_node();
         let command_factory = self.command_factory.clone();
@@ -2803,7 +2909,7 @@ impl SshManagerPanel {
         ctx.focus_self();
         // Navigating the tree dismisses the guided add block — it's only relevant
         // while the user is actively adding a host from the toolbar.
-        self.adding_mode = false;
+        self.close_add_popover();
         let kind = self.nodes.iter().find(|n| n.id == id).map(|n| n.kind);
         match kind {
             Some(NodeKind::Server) => {
@@ -3071,7 +3177,10 @@ impl SshManagerPanel {
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(4.0)
             .with_child(button(&self.add_folder_btn))
-            .with_child(button(&self.add_server_btn))
+            .with_child(
+                SavePosition::new(button(&self.add_server_btn), ADD_HOST_BUTTON_POSITION_ID)
+                    .finish(),
+            )
             .with_main_axis_size(MainAxisSize::Min)
             .finish();
         let any_expanded = self
@@ -3092,14 +3201,11 @@ impl SshManagerPanel {
             .finish()
     }
 
-    /// Guided "Add a host" block (toolbar "+"). Renders a prominent
-    /// "Create a blank server" action plus the on-demand `~/.ssh/config`
-    /// suggestions (`render_candidates`, which renders nothing when
-    /// auto-discovery is off or the config has no importable hosts).
-    ///
-    /// Shown only while `adding_mode` is true; the saved tree below stays
-    /// untouched until the user explicitly creates or imports.
-    fn render_add_block(
+    /// "Add a host" popover (toolbar "+"): a fixed-width overlay below the "+"
+    /// that floats over the saved tree, so opening it never moves the list.
+    /// It holds the manual and Tailscale paths, the `~/.ssh/config` suggestions
+    /// as a checklist, and a footer that imports every ticked host at once.
+    fn render_add_popover(
         &self,
         appearance: &warp_core::ui::appearance::Appearance,
         app: &AppContext,
@@ -3107,173 +3213,214 @@ impl SshManagerPanel {
         let theme = appearance.theme();
         let muted = theme.sub_text_color(theme.surface_2());
         let main = theme.main_text_color(theme.surface_2());
-        let accent = theme.accent().into_solid();
-        let icon_color = muted;
+        let divider = theme.surface_3();
 
-        // Header: "Add a host" + a Cancel button on the right. Accent-colored so the
-        // add-mode block reads as an active, distinct state.
-        let heading = Text::new_inline(
+        let title = Text::new_inline(
             crate::t!("workspace-left-panel-ssh-manager-add-heading"),
             appearance.ui_font_family(),
             appearance.ui_font_subheading(),
         )
-        .with_color(accent)
+        .with_color(main.into())
         .finish();
-        let cancel_label = Text::new_inline(
-            crate::t!("workspace-left-panel-ssh-manager-add-cancel"),
+        let close_icon = ConstrainedBox::new(Icon::X.to_warpui_icon(muted).finish())
+            .with_width(ITEM_ICON_SIZE)
+            .with_height(ITEM_ICON_SIZE)
+            .finish();
+        let close_btn = Hoverable::new(self.add_cancel_btn.clone(), move |mouse| {
+            let mut c = Container::new(close_icon)
+                .with_uniform_padding(3.0)
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)));
+            if mouse.is_hovered() {
+                c = c.with_background(internal_colors::fg_overlay_2(theme));
+            }
+            c.finish()
+        })
+        .with_cursor(Cursor::PointingHand)
+        .on_click(|ctx, _, _| {
+            ctx.dispatch_typed_action(SshManagerPanelAction::CloseAddPopover);
+        })
+        .finish();
+        let header = Container::new(
+            Flex::row()
+                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                .with_main_axis_size(MainAxisSize::Max)
+                .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+                .with_child(title)
+                .with_child(close_btn)
+                .finish(),
+        )
+        .with_padding_top(8.0)
+        .with_padding_bottom(8.0)
+        .with_padding_left(12.0)
+        .with_padding_right(8.0)
+        .finish();
+
+        let mut body = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
+        body.add_child(self.render_add_action_row(
+            Icon::Plus,
+            crate::t!("workspace-left-panel-ssh-manager-add-blank"),
+            self.add_blank_btn.clone(),
+            SshManagerPanelAction::AddServer,
+            appearance,
+        ));
+        body.add_child(self.render_add_action_row(
+            Icon::Globe,
+            crate::t!("workspace-left-panel-ssh-manager-discover-tailscale"),
+            self.add_tailscale_btn.clone(),
+            SshManagerPanelAction::DiscoverTailscale,
+            appearance,
+        ));
+        body.add_child(self.render_candidates(appearance, app));
+        let list = ConstrainedBox::new(
+            ClippedScrollable::vertical(
+                self.add_popover_scroll.clone(),
+                Container::new(body.with_main_axis_size(MainAxisSize::Min).finish())
+                    .with_uniform_padding(4.0)
+                    .finish(),
+                ScrollbarWidth::Custom(4.0),
+                theme.nonactive_ui_detail().into(),
+                theme.active_ui_detail().into(),
+                ElementFill::None,
+            )
+            .with_overlayed_scrollbar()
+            .finish(),
+        )
+        .with_max_height(ADD_POPOVER_LIST_MAX_HEIGHT)
+        .finish();
+
+        let selected = self.add_selection.len();
+        let import_label = Text::new_inline(
+            crate::t!(
+                "workspace-left-panel-ssh-manager-add-import-selected",
+                count = (selected as i64)
+            ),
             appearance.ui_font_family(),
             appearance.ui_font_body(),
         )
-        .with_color(muted.into())
+        .with_color(if selected > 0 {
+            theme.background().into_solid()
+        } else {
+            muted.into()
+        })
         .finish();
-        let cancel_btn = Hoverable::new(self.add_cancel_btn.clone(), move |mouse| {
-            let mut c = Container::new(cancel_label)
-                .with_padding_top(ITEM_PADDING_VERTICAL)
-                .with_padding_bottom(ITEM_PADDING_VERTICAL)
-                .with_padding_left(ITEM_PADDING_HORIZONTAL)
-                .with_padding_right(ITEM_PADDING_HORIZONTAL)
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)));
-            if mouse.is_hovered() {
-                c = c.with_background(internal_colors::fg_overlay_3(theme));
-            }
+        let accent = theme.accent().into_solid();
+        let import_btn = Hoverable::new(self.add_import_btn.clone(), move |mouse| {
+            let mut c = Container::new(import_label)
+                .with_horizontal_padding(12.0)
+                .with_vertical_padding(5.0)
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)));
+            c = if selected > 0 {
+                c.with_background_color(if mouse.is_hovered() {
+                    coloru_with_opacity(accent, 90)
+                } else {
+                    accent
+                })
+            } else {
+                c.with_border(Border::all(1.0).with_border_color(divider.into()))
+            };
             c.finish()
-        })
-        .with_cursor(Cursor::PointingHand)
-        .on_click(|ctx, _, _| {
-            ctx.dispatch_typed_action(SshManagerPanelAction::ToggleAddMode);
-        })
+        });
+        let import_btn = if selected > 0 {
+            import_btn
+                .with_cursor(Cursor::PointingHand)
+                .on_click(|ctx, _, _| {
+                    ctx.dispatch_typed_action(SshManagerPanelAction::ImportSelectedCandidates);
+                })
+                .finish()
+        } else {
+            import_btn.finish()
+        };
+        let footer = Container::new(
+            Flex::row()
+                .with_main_axis_size(MainAxisSize::Max)
+                .with_main_axis_alignment(MainAxisAlignment::End)
+                .with_child(import_btn)
+                .finish(),
+        )
+        .with_uniform_padding(8.0)
+        .with_border(Border::top(1.0).with_border_color(divider.into()))
         .finish();
-        let header_row = Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_main_axis_size(MainAxisSize::Max)
-            .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
-            .with_child(
-                Container::new(heading)
-                    .with_padding_top(ITEM_PADDING_VERTICAL)
-                    .with_padding_bottom(ITEM_PADDING_VERTICAL)
-                    .with_padding_left(ITEM_PADDING_HORIZONTAL)
+
+        let popover = ConstrainedBox::new(
+            Container::new(
+                Flex::column()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                    .with_main_axis_size(MainAxisSize::Min)
+                    .with_child(header)
+                    .with_child(
+                        Container::new(list)
+                            .with_border(Border::top(1.0).with_border_color(divider.into()))
+                            .finish(),
+                    )
+                    .with_child(footer)
                     .finish(),
             )
-            .with_child(cancel_btn)
-            .finish();
-
-        // Primary action: create a blank server (the manual path) and open its editor.
-        let plus_icon = ConstrainedBox::new(
-            crate::ui_components::icons::Icon::Plus
-                .to_warpui_icon(icon_color)
-                .finish(),
+            .with_background(theme.surface_2())
+            .with_border(Border::all(1.0).with_border_color(divider.into()))
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
+            .with_drop_shadow(DropShadow::default())
+            .finish(),
         )
-        .with_width(ITEM_ICON_SIZE)
-        .with_height(ITEM_ICON_SIZE)
-        .finish();
-        let blank_label = Text::new_inline(
-            crate::t!("workspace-left-panel-ssh-manager-add-blank"),
-            appearance.ui_font_family(),
-            appearance.ui_font_subheading(),
-        )
-        .with_color(main.into())
-        .finish();
-        let blank_row = Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_spacing(ITEM_ICON_TEXT_SPACING)
-            .with_child(plus_icon)
-            .with_child(blank_label)
-            .with_main_axis_size(MainAxisSize::Max)
-            .with_main_axis_alignment(MainAxisAlignment::Start)
-            .finish();
-        let blank_btn = Hoverable::new(self.add_blank_btn.clone(), move |mouse| {
-            let mut c = Container::new(blank_row)
-                .with_padding_top(ITEM_PADDING_VERTICAL)
-                .with_padding_bottom(ITEM_PADDING_VERTICAL)
-                .with_padding_left(ITEM_PADDING_HORIZONTAL)
-                .with_padding_right(ITEM_PADDING_HORIZONTAL)
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)));
-            if mouse.is_hovered() {
-                c = c.with_background(internal_colors::fg_overlay_3(theme));
-            }
-            c.finish()
-        })
-        .with_cursor(Cursor::PointingHand)
-        .on_click(|ctx, _, _| {
-            ctx.dispatch_typed_action(SshManagerPanelAction::AddServer);
-        })
+        .with_width(ADD_POPOVER_WIDTH)
         .finish();
 
-        // Secondary action: discover Tailscale peers and add the online ones.
-        let ts_icon = ConstrainedBox::new(
-            crate::ui_components::icons::Icon::Plus
-                .to_warpui_icon(icon_color)
-                .finish(),
-        )
-        .with_width(ITEM_ICON_SIZE)
-        .with_height(ITEM_ICON_SIZE)
-        .finish();
-        let ts_label = Text::new_inline(
-            crate::t!("workspace-left-panel-ssh-manager-discover-tailscale"),
-            appearance.ui_font_family(),
-            appearance.ui_font_subheading(),
-        )
-        .with_color(main.into())
-        .finish();
-        let ts_row = Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_spacing(ITEM_ICON_TEXT_SPACING)
-            .with_child(ts_icon)
-            .with_child(ts_label)
-            .with_main_axis_size(MainAxisSize::Max)
-            .with_main_axis_alignment(MainAxisAlignment::Start)
-            .finish();
-        let tailscale_btn = Hoverable::new(self.add_tailscale_btn.clone(), move |mouse| {
-            let mut c = Container::new(ts_row)
-                .with_padding_top(ITEM_PADDING_VERTICAL)
-                .with_padding_bottom(ITEM_PADDING_VERTICAL)
-                .with_padding_left(ITEM_PADDING_HORIZONTAL)
-                .with_padding_right(ITEM_PADDING_HORIZONTAL)
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)));
-            if mouse.is_hovered() {
-                c = c.with_background(internal_colors::fg_overlay_3(theme));
-            }
-            c.finish()
-        })
-        .with_cursor(Cursor::PointingHand)
-        .on_click(|ctx, _, _| {
-            ctx.dispatch_typed_action(SshManagerPanelAction::DiscoverTailscale);
-        })
-        .finish();
-
-        let mut col = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
-        col.add_child(header_row);
-        col.add_child(blank_btn);
-        col.add_child(tailscale_btn);
-        // Suggestions from ~/.ssh/config — renders nothing when auto-discovery is
-        // off or the config has no importable hosts. When present, give it a small
-        // top margin so the "from ~/.ssh/config" suggestions read as a distinct
-        // group from the blank-server CTA above (no dangling gap when empty).
-        if !self.candidates.as_ref(app).rows().is_empty() {
-            col.add_child(
-                Container::new(self.render_candidates(appearance, app))
-                    .with_margin_top(ITEM_PADDING_VERTICAL)
-                    .finish(),
-            );
-        }
-        // Set the whole "Add a host" block apart from the saved tree with an accent
-        // left-bar + subtle background, so it's unmistakable that you're in add mode.
-        Container::new(col.with_main_axis_size(MainAxisSize::Min).finish())
-            .with_background(internal_colors::fg_overlay_1(theme))
-            .with_border(Border::left(2.0).with_border_color(accent))
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
-            .with_padding_top(ITEM_PADDING_VERTICAL)
-            .with_padding_bottom(ITEM_PADDING_VERTICAL)
-            .with_margin_bottom(ITEM_PADDING_VERTICAL)
+        Dismiss::new(popover)
+            .on_dismiss(|ctx, _| {
+                ctx.dispatch_typed_action(SshManagerPanelAction::CloseAddPopover);
+            })
             .finish()
     }
 
-    /// "Candidates" section — the list of importable hosts parsed from `~/.ssh/config`.
-    ///
-    /// Rendered inside the guided "Add a host" block (`render_add_block`), shown only while the user is
-    /// actively adding. Its layout style (row height, indent, font size) matches the tree, with just an extra
-    /// Refresh button + collapse chevron in the section header. Each candidate row ends with a "+" or "Added"
-    /// badge (PRODUCT.md decision E). Returns Empty when auto-discovery is off or the config has no hosts.
+    /// One icon + label action row at the top of the add popover.
+    fn render_add_action_row(
+        &self,
+        icon: Icon,
+        label: String,
+        state: MouseStateHandle,
+        action: SshManagerPanelAction,
+        appearance: &warp_core::ui::appearance::Appearance,
+    ) -> Box<dyn Element> {
+        let theme = appearance.theme();
+        let icon_el = ConstrainedBox::new(
+            icon.to_warpui_icon(theme.sub_text_color(theme.surface_2()))
+                .finish(),
+        )
+        .with_width(ITEM_ICON_SIZE)
+        .with_height(ITEM_ICON_SIZE)
+        .finish();
+        let label_el = Text::new_inline(
+            label,
+            appearance.ui_font_family(),
+            appearance.ui_font_body_large(),
+        )
+        .with_color(theme.main_text_color(theme.surface_2()).into())
+        .finish();
+        let row = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(ITEM_ICON_TEXT_SPACING)
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_child(icon_el)
+            .with_child(label_el)
+            .finish();
+        Hoverable::new(state, move |mouse| {
+            let mut c = Container::new(row)
+                .with_vertical_padding(7.0)
+                .with_horizontal_padding(ITEM_PADDING_HORIZONTAL)
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)));
+            if mouse.is_hovered() {
+                c = c.with_background(internal_colors::fg_overlay_2(theme));
+            }
+            c.finish()
+        })
+        .with_cursor(Cursor::PointingHand)
+        .on_click(move |ctx, _, _| ctx.dispatch_typed_action(action.clone()))
+        .finish()
+    }
+
+    /// The `~/.ssh/config` suggestions inside the add popover: a section header
+    /// with the config path and a Refresh button, the importable hosts as a
+    /// checklist, and the hosts already in the saved tree folded behind one row
+    /// (PRODUCT.md decision E keeps them visible as "Added" when unfolded).
     fn render_candidates(
         &self,
         appearance: &warp_core::ui::appearance::Appearance,
@@ -3282,36 +3429,35 @@ impl SshManagerPanel {
         let theme = appearance.theme();
         let rows = self.candidates.as_ref(app).rows();
         if rows.is_empty() {
-            // refresh has not been called yet — don't render the section at all (shouldn't happen once the panel mounts,
-            // since new() calls it immediately, but kept as a safety fallback).
+            // Auto-discovery is off: the popover offers only the manual and Tailscale paths.
             return Empty::new().finish();
         }
 
         let muted = theme.sub_text_color(theme.surface_2());
         let main = theme.main_text_color(theme.surface_2());
+        let home_dir = dirs::home_dir().and_then(|p| p.to_str().map(String::from));
+        let friendly = |path: &str| user_friendly_path(path, home_dir.as_deref()).into_owned();
 
         let mut col = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
-
+        let mut existing = Vec::new();
         for row in rows {
             match row {
                 CandidateRow::Header {
                     path_display,
-                    count,
                     can_refresh,
+                    ..
                 } => {
                     col.add_child(self.render_candidates_header(
-                        &path_display,
-                        count,
+                        &friendly(&path_display),
                         can_refresh,
                         appearance,
-                        app,
                     ));
                 }
                 CandidateRow::NotFound { path_display } => {
                     col.add_child(self.render_candidates_message(
                         &crate::t!(
                             "workspace-left-panel-ssh-manager-candidates-not-found",
-                            path = path_display
+                            path = friendly(&path_display)
                         ),
                         muted,
                         appearance,
@@ -3321,7 +3467,7 @@ impl SshManagerPanel {
                     col.add_child(self.render_candidates_message(
                         &crate::t!(
                             "workspace-left-panel-ssh-manager-candidates-empty",
-                            path = path_display
+                            path = friendly(&path_display)
                         ),
                         muted,
                         appearance,
@@ -3337,7 +3483,7 @@ impl SshManagerPanel {
                     col.add_child(self.render_candidates_message_color(
                         &crate::t!(
                             "workspace-left-panel-ssh-manager-candidates-error",
-                            path = path_display,
+                            path = friendly(&path_display),
                             error = message
                         ),
                         err_color,
@@ -3352,17 +3498,32 @@ impl SshManagerPanel {
                     identity_file: _,
                     added,
                 } => {
-                    col.add_child(self.render_candidate_row(
-                        CandidateRowFields {
-                            alias: &alias,
-                            hostname: hostname.as_deref(),
-                            user: user.as_deref(),
-                            port,
-                            added,
-                        },
+                    let fields = CandidateRowFields {
+                        alias: &alias,
+                        hostname: hostname.as_deref(),
+                        user: user.as_deref(),
+                        port,
+                        added,
+                    };
+                    let element = self.render_candidate_row(
+                        fields,
                         CandidateRowColors { main, muted },
                         appearance,
-                    ));
+                    );
+                    if added {
+                        existing.push(element);
+                    } else {
+                        col.add_child(element);
+                    }
+                }
+            }
+        }
+
+        if !existing.is_empty() {
+            col.add_child(self.render_existing_candidates_toggle(existing.len(), appearance));
+            if self.add_show_existing {
+                for element in existing {
+                    col.add_child(element);
                 }
             }
         }
@@ -3373,63 +3534,42 @@ impl SshManagerPanel {
     fn render_candidates_header(
         &self,
         path_display: &str,
-        count: usize,
         can_refresh: bool,
         appearance: &warp_core::ui::appearance::Appearance,
-        app: &AppContext,
     ) -> Box<dyn Element> {
         let theme = appearance.theme();
-        let icon_color = theme.sub_text_color(theme.surface_2());
         let muted = theme.sub_text_color(theme.surface_2());
 
-        // Collapsed-state chevron (▶) vs expanded-state (▼) — is_expanded comes straight from the view-model.
-        let expanded = self.candidates.as_ref(app).is_expanded();
-        let chevron_icon = if expanded {
-            crate::ui_components::icons::Icon::ChevronDown
-        } else {
-            crate::ui_components::icons::Icon::ChevronRight
-        };
-        let chevron_el = ConstrainedBox::new(chevron_icon.to_warpui_icon(icon_color).finish())
-            .with_width(ITEM_ICON_SIZE)
-            .with_height(ITEM_ICON_SIZE)
+        let title = Text::new_inline(
+            crate::t!("workspace-left-panel-ssh-manager-candidates-section"),
+            appearance.ui_font_family(),
+            appearance.ui_font_footnote(),
+        )
+        .with_color(muted.into())
+        .with_style(Properties::default().weight(Weight::Semibold))
+        .finish();
+        let path = Text::new_inline(
+            path_display.to_string(),
+            appearance.monospace_font_family(),
+            appearance.ui_font_footnote(),
+        )
+        .with_color(muted.into())
+        .with_clip(ClipConfig::ellipsis())
+        .finish();
+
+        let refresh_icon = ConstrainedBox::new(Icon::Refresh.to_warpui_icon(muted).finish())
+            .with_width(ITEM_ICON_SIZE - 2.0)
+            .with_height(ITEM_ICON_SIZE - 2.0)
             .finish();
-
-        let header_text = crate::t!(
-            "workspace-left-panel-ssh-manager-candidates-header",
-            path = path_display
-        );
-        let label = Text::new_inline(
-            header_text,
-            appearance.ui_font_family(),
-            appearance.ui_font_subheading(),
-        )
-        .with_color(muted.into())
-        .finish();
-
-        let count_label = Text::new_inline(
-            format!("({count})"),
-            appearance.ui_font_family(),
-            appearance.ui_font_body(),
-        )
-        .with_color(muted.into())
-        .finish();
-
-        // Right-side Refresh button — refresh is allowed in any state (NotFound / Error / Loaded).
-        let refresh_state = self.candidates_refresh_btn.clone();
-        let refresh_icon = ConstrainedBox::new(
-            crate::ui_components::icons::Icon::Refresh
-                .to_warpui_icon(icon_color)
-                .finish(),
-        )
-        .with_width(ITEM_ICON_SIZE)
-        .with_height(ITEM_ICON_SIZE)
-        .finish();
         let refresh_btn = if can_refresh {
-            Hoverable::new(refresh_state, move |_| {
-                Container::new(refresh_icon)
-                    .with_uniform_padding(2.0)
-                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
-                    .finish()
+            Hoverable::new(self.candidates_refresh_btn.clone(), move |mouse| {
+                let mut c = Container::new(refresh_icon)
+                    .with_uniform_padding(3.0)
+                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)));
+                if mouse.is_hovered() {
+                    c = c.with_background(internal_colors::fg_overlay_2(theme));
+                }
+                c.finish()
             })
             .with_cursor(Cursor::PointingHand)
             .on_click(|ctx, _, _| {
@@ -3440,42 +3580,71 @@ impl SshManagerPanel {
             refresh_icon
         };
 
-        // chevron + label + count grouped at the left; the Refresh button pinned to
-        // the right edge via SpaceBetween (same pattern as render_toolbar) so the
-        // trailing action right-aligns instead of floating after the label.
-        let left_group = Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_spacing(ITEM_ICON_TEXT_SPACING)
-            .with_child(chevron_el)
-            .with_child(label)
-            .with_child(count_label)
-            .with_main_axis_size(MainAxisSize::Min)
-            .finish();
+        Container::new(
+            Flex::row()
+                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                .with_main_axis_size(MainAxisSize::Max)
+                .with_spacing(ITEM_ICON_TEXT_SPACING)
+                .with_child(title)
+                .with_child(Shrinkable::new(1.0, Align::new(path).right().finish()).finish())
+                .with_child(refresh_btn)
+                .finish(),
+        )
+        .with_padding_top(10.0)
+        .with_padding_bottom(4.0)
+        .with_horizontal_padding(ITEM_PADDING_HORIZONTAL)
+        .finish()
+    }
+
+    /// The fold row for candidates that are already in the saved tree.
+    fn render_existing_candidates_toggle(
+        &self,
+        count: usize,
+        appearance: &warp_core::ui::appearance::Appearance,
+    ) -> Box<dyn Element> {
+        let theme = appearance.theme();
+        let muted = theme.sub_text_color(theme.surface_2());
+        let chevron = if self.add_show_existing {
+            Icon::ChevronDown
+        } else {
+            Icon::ChevronRight
+        };
         let row = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(6.0)
             .with_main_axis_size(MainAxisSize::Max)
-            .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
-            .with_child(left_group)
-            .with_child(refresh_btn)
+            .with_child(
+                ConstrainedBox::new(chevron.to_warpui_icon(muted).finish())
+                    .with_width(12.0)
+                    .with_height(12.0)
+                    .finish(),
+            )
+            .with_child(
+                Text::new_inline(
+                    crate::t!(
+                        "workspace-left-panel-ssh-manager-candidates-existing",
+                        count = (count as i64)
+                    ),
+                    appearance.ui_font_family(),
+                    appearance.ui_font_body(),
+                )
+                .with_color(muted.into())
+                .finish(),
+            )
             .finish();
-
-        // Clicking the whole header = toggle (similar to a folder row's single-click).
-        let toggle_state = self.candidates_toggle_btn.clone();
-        Hoverable::new(toggle_state, move |mouse| {
+        Hoverable::new(self.add_existing_toggle_btn.clone(), move |mouse| {
             let mut c = Container::new(row)
-                .with_padding_top(ITEM_PADDING_VERTICAL)
-                .with_padding_bottom(ITEM_PADDING_VERTICAL)
-                .with_padding_left(ITEM_PADDING_HORIZONTAL)
-                .with_padding_right(ITEM_PADDING_HORIZONTAL)
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)));
+                .with_vertical_padding(6.0)
+                .with_horizontal_padding(ITEM_PADDING_HORIZONTAL)
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)));
             if mouse.is_hovered() {
-                c = c.with_background(internal_colors::fg_overlay_3(theme));
+                c = c.with_background(internal_colors::fg_overlay_2(theme));
             }
             c.finish()
         })
         .with_cursor(Cursor::PointingHand)
         .on_click(|ctx, _, _| {
-            ctx.dispatch_typed_action(SshManagerPanelAction::ToggleCandidatesSection);
+            ctx.dispatch_typed_action(SshManagerPanelAction::ToggleExistingCandidates);
         })
         .finish()
     }
@@ -3526,6 +3695,9 @@ impl SshManagerPanel {
         .finish()
     }
 
+    /// One `~/.ssh/config` candidate: a checkbox, the alias, and the
+    /// `user@host:port` endpoint on a second line. Clicking the row ticks it for
+    /// the bulk import. Hosts already in the tree show "Added" instead of a box.
     fn render_candidate_row(
         &self,
         fields: CandidateRowFields<'_>,
@@ -3541,148 +3713,142 @@ impl SshManagerPanel {
         } = fields;
         let CandidateRowColors { main, muted } = colors;
         let theme = appearance.theme();
-        let icon = crate::ui_components::icons::Icon::Key
-            .to_warpui_icon(theme.sub_text_color(theme.surface_2()))
-            .finish();
-        let icon_el = ConstrainedBox::new(icon)
-            .with_width(ITEM_ICON_SIZE)
-            .with_height(ITEM_ICON_SIZE)
-            .finish();
+        let selected = !added && self.add_selection.contains(alias);
 
-        // Main label = alias; subtitle = the "user@hostname:port" shorthand, both assembled from optionals.
-        // When imported, the whole row's font color is dimmed (decision E: dimmed).
-        let label_color = if added { muted } else { main };
-        let alias_text = Text::new_inline(
-            alias.to_string(),
-            appearance.ui_font_family(),
-            appearance.ui_font_subheading(),
-        )
-        .with_color(label_color.into())
-        .finish();
-
-        let mut subtitle_parts: Vec<String> = Vec::new();
-        if let Some(u) = user {
-            subtitle_parts.push(u.to_string());
-        }
-        if let Some(h) = hostname {
-            // user@host; show only host when there is no user
-            let last = subtitle_parts.last_mut();
-            match last {
-                Some(s) => *s = format!("{s}@{h}"),
-                None => subtitle_parts.push(h.to_string()),
-            }
-        }
-        if let Some(p) = port {
-            // Append :port to the end of the last segment; if both user and hostname are missing, use :port alone.
-            if let Some(last) = subtitle_parts.last_mut() {
-                *last = format!("{last}:{p}");
-            } else {
-                subtitle_parts.push(format!(":{p}"));
-            }
-        }
-        let subtitle: Option<Box<dyn Element>> = if subtitle_parts.is_empty() {
-            None
+        let accent = theme.accent().into_solid();
+        let checkbox: Box<dyn Element> = if added {
+            ConstrainedBox::new(Empty::new().finish())
+                .with_width(ADD_CHECKBOX_SIZE)
+                .with_height(ADD_CHECKBOX_SIZE)
+                .finish()
         } else {
-            Some(
-                Text::new_inline(
-                    subtitle_parts.join(" "),
-                    appearance.ui_font_family(),
-                    appearance.ui_font_body(),
-                )
-                .with_color(muted.into())
+            let mut boxed = Container::new(
+                ConstrainedBox::new(if selected {
+                    Icon::Check.to_warpui_icon(theme.background()).finish()
+                } else {
+                    Empty::new().finish()
+                })
+                .with_width(ADD_CHECKBOX_SIZE - 4.0)
+                .with_height(ADD_CHECKBOX_SIZE - 4.0)
                 .finish(),
             )
+            .with_uniform_padding(1.0)
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)));
+            boxed = if selected {
+                boxed
+                    .with_background_color(accent)
+                    .with_border(Border::all(1.0).with_border_color(accent))
+            } else {
+                boxed.with_border(Border::all(1.0).with_border_color(muted.into()))
+            };
+            boxed.finish()
         };
+
+        let label_color = if added { muted } else { main };
+        let mut title_row = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(6.0)
+            .with_child(
+                Shrinkable::new(
+                    1.0,
+                    Text::new_inline(
+                        alias.to_string(),
+                        appearance.ui_font_family(),
+                        appearance.ui_font_body_large(),
+                    )
+                    .with_color(label_color.into())
+                    .with_clip(ClipConfig::ellipsis())
+                    .finish(),
+                )
+                .finish(),
+            );
+        if is_git_service_endpoint(user, hostname) {
+            title_row.add_child(
+                Container::new(
+                    Text::new_inline(
+                        crate::t!("workspace-left-panel-ssh-manager-candidates-git-service"),
+                        appearance.ui_font_family(),
+                        appearance.ui_font_footnote(),
+                    )
+                    .with_color(muted.into())
+                    .finish(),
+                )
+                .with_horizontal_padding(6.0)
+                .with_vertical_padding(1.0)
+                .with_background(internal_colors::fg_overlay_2(theme))
+                .with_corner_radius(CornerRadius::with_all(Radius::Percentage(50.0)))
+                .finish(),
+            );
+        }
 
         let mut label_col = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
-            .with_child(alias_text);
-        if let Some(s) = subtitle {
-            label_col.add_child(s);
+            .with_child(title_row.with_main_axis_size(MainAxisSize::Min).finish());
+        if let Some(endpoint) = candidate_endpoint_label(user, hostname, port) {
+            label_col.add_child(
+                Text::new_inline(
+                    endpoint,
+                    appearance.monospace_font_family(),
+                    appearance.ui_font_footnote(),
+                )
+                .with_color(muted.into())
+                .with_clip(ClipConfig::ellipsis())
+                .finish(),
+            );
         }
-        let label_block = label_col.with_main_axis_size(MainAxisSize::Min).finish();
 
-        // The trailing "+" button or "Added" badge.
-        let add_state = self
-            .candidate_add_states
-            .get(alias)
-            .cloned()
-            .unwrap_or_default();
-        let alias_for_click = alias.to_string();
-        let trailing: Box<dyn Element> = if added {
-            // PRODUCT.md decision E: imported → show "Added" (no click interaction).
-            Text::new_inline(
-                crate::t!("workspace-left-panel-ssh-manager-candidates-added"),
-                appearance.ui_font_family(),
-                appearance.ui_font_body(),
-            )
-            .with_color(muted.into())
-            .finish()
-        } else {
-            let plus_icon = ConstrainedBox::new(
-                crate::ui_components::icons::Icon::Plus
-                    .to_warpui_icon(theme.sub_text_color(theme.surface_2()))
-                    .finish(),
-            )
-            .with_width(ITEM_ICON_SIZE)
-            .with_height(ITEM_ICON_SIZE)
-            .finish();
-            Hoverable::new(add_state, move |_| {
-                Container::new(plus_icon)
-                    .with_uniform_padding(2.0)
-                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
-                    .finish()
-            })
-            .with_cursor(Cursor::PointingHand)
-            .on_click(move |ctx, _, _| {
-                ctx.dispatch_typed_action(SshManagerPanelAction::ImportCandidate {
-                    alias: alias_for_click.clone(),
-                });
-            })
-            .finish()
-        };
-
-        // indent + icon + label grouped at the left; the trailing "+"/"Added"
-        // pinned to the right edge via SpaceBetween, so it right-aligns instead of
-        // floating right after the label.
-        let left_group = Flex::row()
+        let mut row = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_spacing(ITEM_ICON_TEXT_SPACING)
-            .with_child(
-                ConstrainedBox::new(Empty::new().finish())
-                    .with_width(FOLDER_DEPTH_INDENT)
-                    .finish(),
-            )
-            .with_child(icon_el)
-            .with_child(label_block)
-            .with_main_axis_size(MainAxisSize::Min)
-            .finish();
-        let row = Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(10.0)
             .with_main_axis_size(MainAxisSize::Max)
-            .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
-            .with_child(left_group)
-            .with_child(trailing)
-            .finish();
+            .with_child(checkbox)
+            .with_child(
+                Shrinkable::new(
+                    1.0,
+                    label_col.with_main_axis_size(MainAxisSize::Min).finish(),
+                )
+                .finish(),
+            );
+        if added {
+            row.add_child(
+                Text::new_inline(
+                    crate::t!("workspace-left-panel-ssh-manager-candidates-added"),
+                    appearance.ui_font_family(),
+                    appearance.ui_font_footnote(),
+                )
+                .with_color(muted.into())
+                .finish(),
+            );
+        }
+        let row = row.finish();
 
         let row_state = self
             .candidate_row_states
             .get(alias)
             .cloned()
             .unwrap_or_default();
-        Hoverable::new(row_state, move |mouse| {
+        let hoverable = Hoverable::new(row_state, move |mouse| {
             let mut c = Container::new(row)
-                .with_padding_top(ITEM_PADDING_VERTICAL)
-                .with_padding_bottom(ITEM_PADDING_VERTICAL)
-                .with_padding_left(ITEM_PADDING_HORIZONTAL)
-                .with_padding_right(ITEM_PADDING_HORIZONTAL)
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)));
-            if mouse.is_hovered() {
-                c = c.with_background(internal_colors::fg_overlay_3(theme));
+                .with_vertical_padding(6.0)
+                .with_horizontal_padding(ITEM_PADDING_HORIZONTAL)
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)));
+            if mouse.is_hovered() && !added {
+                c = c.with_background(internal_colors::fg_overlay_2(theme));
             }
             c.finish()
-        })
-        .finish()
+        });
+        if added {
+            return hoverable.finish();
+        }
+        let alias_for_click = alias.to_string();
+        hoverable
+            .with_cursor(Cursor::PointingHand)
+            .on_click(move |ctx, _, _| {
+                ctx.dispatch_typed_action(SshManagerPanelAction::ToggleCandidateSelection {
+                    alias: alias_for_click.clone(),
+                });
+            })
+            .finish()
     }
 
     fn render_session_row(
@@ -4760,7 +4926,26 @@ impl TypedActionView for SshManagerPanel {
                 let parent = self.parent_for_new_node();
                 self.on_add_folder_with_parent(parent, ctx)
             }
-            SshManagerPanelAction::ToggleAddMode => self.on_toggle_add_mode(ctx),
+            SshManagerPanelAction::OpenAddPopover => self.on_open_add_popover(ctx),
+            SshManagerPanelAction::CloseAddPopover => {
+                if self.adding_mode {
+                    self.close_add_popover();
+                    ctx.notify();
+                }
+            }
+            SshManagerPanelAction::ToggleCandidateSelection { alias } => {
+                if !self.add_selection.remove(alias) {
+                    self.add_selection.insert(alias.clone());
+                }
+                ctx.notify();
+            }
+            SshManagerPanelAction::ImportSelectedCandidates => {
+                self.on_import_selected_candidates(ctx)
+            }
+            SshManagerPanelAction::ToggleExistingCandidates => {
+                self.add_show_existing = !self.add_show_existing;
+                ctx.notify();
+            }
             SshManagerPanelAction::AddServer => self.on_add_server(ctx),
             SshManagerPanelAction::DiscoverTailscale => self.on_discover_tailscale(ctx),
             SshManagerPanelAction::DeleteSelected => self.on_request_delete(ctx),
@@ -4845,17 +5030,9 @@ impl TypedActionView for SshManagerPanel {
             SshManagerPanelAction::ToggleAllFolders => self.on_toggle_all_folders(ctx),
             SshManagerPanelAction::DoubleClick(id) => self.on_double_click(id.clone(), ctx),
             SshManagerPanelAction::OpenSftp => self.on_open_sftp(ctx),
-            SshManagerPanelAction::ImportCandidate { alias } => {
-                self.on_import_candidate(alias.clone(), ctx)
-            }
             SshManagerPanelAction::RefreshCandidates => {
                 self.candidates.update(ctx, |vm, ctx| vm.refresh(ctx));
                 self.sync_candidate_row_states(ctx);
-                ctx.notify();
-            }
-            SshManagerPanelAction::ToggleCandidatesSection => {
-                self.candidates
-                    .update(ctx, |vm, ctx| vm.toggle_expanded(ctx));
                 ctx.notify();
             }
         }
@@ -4908,23 +5085,6 @@ impl View for SshManagerPanel {
             .with_uniform_padding(PANEL_HORIZONTAL_PADDING)
             .finish();
 
-        // The saved tree shows **only** what the user deliberately added. The
-        // guided "Add a host" block — a blank-server action plus on-demand
-        // `~/.ssh/config` suggestions — is shown above the tree only while the
-        // user is actively adding (toolbar "+"), so nothing unsolicited ever
-        // appears in the list.
-        let candidates_section = if self.adding_mode {
-            Container::new(self.render_add_block(appearance, app))
-                .with_padding_left(PANEL_HORIZONTAL_PADDING - ITEM_PADDING_HORIZONTAL)
-                .with_padding_right(PANEL_HORIZONTAL_PADDING - ITEM_PADDING_HORIZONTAL)
-                // Separate the "Add a host" block from the saved tree below, so
-                // "what I can add" reads as distinct from "what I have".
-                .with_padding_bottom(ITEM_ICON_TEXT_SPACING)
-                .finish()
-        } else {
-            Empty::new().finish()
-        };
-
         let tree = Container::new(self.render_tree(appearance))
             .with_padding_left(PANEL_HORIZONTAL_PADDING - ITEM_PADDING_HORIZONTAL)
             .with_padding_right(PANEL_HORIZONTAL_PADDING - ITEM_PADDING_HORIZONTAL)
@@ -4933,7 +5093,6 @@ impl View for SshManagerPanel {
         let root_content = Flex::column()
             .with_main_axis_size(MainAxisSize::Min)
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-            .with_child(candidates_section)
             .with_child(tree)
             .finish();
 
@@ -4966,12 +5125,29 @@ impl View for SshManagerPanel {
         if self.context_menu_position.is_none()
             && self.pending_delete.is_none()
             && self.pending_end.is_none()
+            && !self.adding_mode
         {
             return positioned_panel;
         }
 
         let mut stack = Stack::new();
         stack.add_child(positioned_panel);
+        // The saved tree shows **only** what the user deliberately added. The
+        // "Add a host" popover floats below the toolbar "+" while the user is
+        // actively adding, so nothing unsolicited appears in the list and the
+        // list never moves.
+        if self.adding_mode {
+            stack.add_positioned_overlay_child(
+                self.render_add_popover(appearance, app),
+                OffsetPositioning::offset_from_save_position_element(
+                    ADD_HOST_BUTTON_POSITION_ID,
+                    vec2f(0., 4.),
+                    PositionedElementOffsetBounds::WindowByPosition,
+                    PositionedElementAnchor::BottomLeft,
+                    ChildAnchor::TopLeft,
+                ),
+            );
+        }
         if let Some(position) = self.context_menu_position {
             let menu_el = self.render_context_menu(appearance);
             let positioning = OffsetPositioning::offset_from_parent(

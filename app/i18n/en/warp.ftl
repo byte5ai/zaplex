@@ -3268,12 +3268,22 @@ workspace-left-panel-ssh-manager-startup-command = Startup Command
 workspace-left-panel-ssh-manager-startup-command-placeholder = Command to run after connection
 workspace-left-panel-ssh-manager-notes = Notes
 workspace-left-panel-ssh-manager-notes-placeholder = Notes
-workspace-left-panel-ssh-manager-candidates-header = From { $path }
 workspace-left-panel-ssh-manager-candidates-empty = No importable hosts in { $path }
 workspace-left-panel-ssh-manager-candidates-not-found = No SSH config found at { $path }
 workspace-left-panel-ssh-manager-candidates-error = Could not read SSH config at { $path }: { $error }
 workspace-left-panel-ssh-manager-candidates-add = Add to SSH Manager
 workspace-left-panel-ssh-manager-candidates-added = Added
+workspace-left-panel-ssh-manager-candidates-section = SSH config
+workspace-left-panel-ssh-manager-candidates-git-service = Git service
+workspace-left-panel-ssh-manager-candidates-existing = { $count ->
+    [one] { $count } already added
+   *[other] { $count } already added
+}
+workspace-left-panel-ssh-manager-add-import-selected = { $count ->
+    [0] Add hosts
+    [one] Add { $count } host
+   *[other] Add { $count } hosts
+}
 workspace-left-panel-ssh-manager-candidates-refresh = Refresh from ~/.ssh/config
 workspace-left-panel-ssh-manager-add-heading = Add a host
 workspace-left-panel-ssh-manager-add-blank = Create a blank server
@@ -3283,7 +3293,6 @@ workspace-left-panel-ssh-manager-tailscale-timed-out = Tailscale discovery timed
 workspace-left-panel-ssh-manager-tailscale-read-failed = Could not read Tailscale status: { $error }
 workspace-left-panel-ssh-manager-tailscale-unavailable = Tailscale not found or not running (`tailscale status` failed).
 workspace-left-panel-ssh-manager-tailscale-import-failed = Tailscale import worker failed: { $error }
-workspace-left-panel-ssh-manager-add-cancel = Cancel
 terminal-su-root-password-confirm = Auto-fill Root Password
 terminal-su-root-password-confirm-subtitle = Click to confirm and inject the saved Root password
 terminal-su-root-password-cancel = Cancel

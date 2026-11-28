@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.3.0] — 2026-11-28
+
+- „Host hinzufügen“ öffnet ein schwebendes Popover unter dem „+“ statt eines Blocks, der die Hostliste verschiebt: Einträge aus `~/.ssh/config` lassen sich ankreuzen und gesammelt übernehmen, Name und `user@host:port` stehen lesbar in zwei Zeilen, bereits vorhandene Hosts sind eingeklappt, Git-Dienste wie `git@github.com` sind markiert, und der Pfad erscheint als `~/.ssh/config` (#815).
+
 ## [1.2.73] — 2026-11-28
 
 - Titelleiste: Das Wartesignal ist der gezeichnete pulsierende Amber-Punkt mit Anzahl wie im Sessionbaum statt des Textzeichens ◉; die Konten-Übersicht schreibt „1 wartet auf dich“ ohne Handsymbol (#811). Ein bereitliegendes Update erscheint als Pill in der Akzentfarbe, auch ohne Avatar in der Titelleiste (#805).

@@ -2623,3 +2623,43 @@ fn multiplexer_metadata_names_only_reported_counts() {
         "tmux · \u{2068}1\u{2069} window · \u{2068}1\u{2069} client"
     );
 }
+
+#[test]
+fn git_service_hosts_are_marked_but_shell_servers_are_not() {
+    assert!(is_git_service_endpoint(Some("git"), Some("github.com")));
+    assert!(is_git_service_endpoint(None, Some("GitLab.com")));
+    assert!(is_git_service_endpoint(
+        Some("deploy"),
+        Some("ssh.github.com")
+    ));
+    assert!(is_git_service_endpoint(
+        Some("git"),
+        Some("git.internal.example")
+    ));
+    assert!(!is_git_service_endpoint(
+        Some("developer"),
+        Some("buildnode")
+    ));
+    assert!(!is_git_service_endpoint(
+        Some("developer"),
+        Some("notgithub.com")
+    ));
+    assert!(!is_git_service_endpoint(None, None));
+}
+
+#[test]
+fn candidate_endpoint_label_shows_only_configured_parts() {
+    assert_eq!(
+        candidate_endpoint_label(Some("developer"), Some("buildnode"), Some(2222)).as_deref(),
+        Some("developer@buildnode:2222")
+    );
+    assert_eq!(
+        candidate_endpoint_label(None, Some("buildnode"), None).as_deref(),
+        Some("buildnode")
+    );
+    assert_eq!(
+        candidate_endpoint_label(Some("developer"), None, None).as_deref(),
+        Some("developer")
+    );
+    assert_eq!(candidate_endpoint_label(None, None, None), None);
+}
