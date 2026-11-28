@@ -2940,7 +2940,7 @@ cockpit-fleet-accounts = { $count ->
    *[other] { $count } accounts
 }
 cockpit-fleet-working = ▶ { $count } working
-cockpit-fleet-waiting = ✋ { $count } { $count ->
+cockpit-fleet-waiting = { $count } { $count ->
     [one] waiting on you
    *[other] waiting on you
 }

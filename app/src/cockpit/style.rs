@@ -13,7 +13,7 @@
 //!   their accent on hover; destructive verbs hover into the single attention
 //!   color instead of shouting at rest.
 //! - **Exactly one attention role**: [`attention_coloru`] — the theme warning
-//!   color every `✋` and every destructive hover shares, everywhere.
+//!   color every waiting glyph and every destructive hover shares, everywhere.
 //! - **Aligned columns**: [`glyph_cell`] gives every status glyph the same
 //!   fixed-width leading cell so row labels line up across pane and sidebar.
 //!
@@ -40,7 +40,7 @@ use zaplex_cockpit::{heat_fill, Provider, SessionState};
 use crate::ui_components::icons;
 
 /// Fixed width of the leading status-glyph cell on a session row, so labels
-/// align into a clean column regardless of glyph metrics (`●` vs `✋` vs `◦`).
+/// align into a clean column regardless of glyph metrics (`●` vs `◉` vs `◦`).
 pub const GLYPH_COL_WIDTH: f32 = 14.0;
 
 /// Spacing between verbs inside one cluster (review / guardrail / lever) —

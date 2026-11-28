@@ -2593,6 +2593,19 @@ fn primary_host_navigation_views(cockpit_enabled: bool) -> Vec<ToolPanelView> {
     }
 }
 
+/// Whether the title bar shows the update pill. With the revamped update UI a
+/// non-prominent update is only hinted at by a dot on the avatar; without an
+/// avatar in the tab bar that hint has nowhere to render, so the pill is the
+/// only visible signal and must show for every ready update.
+fn should_show_update_pill(
+    ready_for_update: bool,
+    revamped_update_ui: bool,
+    avatar_in_tab_bar: bool,
+    behind_prominent_update: bool,
+) -> bool {
+    ready_for_update && (!revamped_update_ui || !avatar_in_tab_bar || behind_prominent_update)
+}
+
 impl Workspace {
     pub fn is_tab_drag_preview(&self) -> bool {
         self.is_tab_drag_preview
@@ -27329,7 +27342,7 @@ impl Workspace {
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_main_axis_size(MainAxisSize::Min);
 
-            // Attention pulse (✋ N) — the titlebar carries an ambient attention
+            // Attention pulse (dot + N) — the titlebar carries an ambient attention
             // signal only, not blind per-agent launch buttons (concept §8; C4 §4).
             if let Some(pulse) = self.render_attention_pulse(appearance, ctx) {
                 right_controls.add_child(pulse);
@@ -27474,7 +27487,7 @@ impl Workspace {
         // Placeholder to make sure the flex row expands across the entire width of the app.
         tab_bar.add_child(Shrinkable::new(0.5, Empty::new().finish()).finish());
 
-        // Attention pulse (✋ N) — ambient attention signal only; agent launches go
+        // Attention pulse (dot + N) — ambient attention signal only; agent launches go
         // through the explicit spawn card, never blind titlebar buttons (concept §8).
         if let Some(pulse) = self.render_attention_pulse(appearance, ctx) {
             tab_bar.add_child(pulse);
@@ -27576,10 +27589,15 @@ impl Workspace {
         }
         let theme = appearance.theme();
         let family = appearance.ui_font_family();
-        // The one waiting glyph in the one attention amber — the same ✋ color
-        // as every Conductor badge and inbox row — kept small/quiet.
+        // The same pulsing amber dot as a waiting leaf in the session tree,
+        // followed by the bare count (PRODUCT #12/#13); static under reduced
+        // motion or while the window is unfocused.
         let critical = crate::cockpit::style::attention_coloru(appearance);
-        let label = format!("{} {}", zaplex_cockpit::GLYPH_WAITING, n);
+        let animate = crate::cockpit::panel::waiting_pulse_should_animate(
+            *AccessibilitySettings::as_ref(ctx).reduce_motion,
+            WindowFocusDimming::is_window_focused(self.window_id, ctx),
+        );
+        let count = n.to_string();
         // The glyph alone does not say what a click does; the tooltip names
         // the count and the action (spec S1 / PRODUCT #11).
         let tooltip = crate::t!("cockpit-attention-pulse-tooltip", count = (n as i64)).to_string();
@@ -27591,8 +27609,18 @@ impl Workspace {
                     // Quiet at rest; a soft pill fill on hover signals the
                     // click affordance (open the next agent that needs you).
                     let mut c = Container::new(
-                        Text::new_inline(label.clone(), family, 13.)
-                            .with_color(critical)
+                        Flex::row()
+                            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                            .with_spacing(4.)
+                            .with_child(
+                                crate::cockpit::panel::WaitingPulseElement::new(critical, animate)
+                                    .finish(),
+                            )
+                            .with_child(
+                                Text::new_inline(count.clone(), family, 13.)
+                                    .with_color(critical)
+                                    .finish(),
+                            )
                             .finish(),
                     )
                     .with_horizontal_padding(6.)
@@ -28301,16 +28329,18 @@ impl Workspace {
         }
 
         let autoupdate_stage = autoupdate::get_update_state(app);
-        // Render the prominent autoupdate pill if autoupdate is ready and the current version is behind a prominent update version.
-        if autoupdate_stage.ready_for_update()
-            && (!FeatureFlag::AutoupdateUIRevamp.is_enabled()
-                || autoupdate_stage
-                    .available_new_version()
-                    .map(|version| {
-                        is_incoming_version_past_current(version.last_prominent_update.as_deref())
-                    })
-                    .unwrap_or(false))
-        {
+        let behind_prominent_update = autoupdate_stage
+            .available_new_version()
+            .map(|version| {
+                is_incoming_version_past_current(version.last_prominent_update.as_deref())
+            })
+            .unwrap_or(false);
+        if should_show_update_pill(
+            autoupdate_stage.ready_for_update(),
+            FeatureFlag::AutoupdateUIRevamp.is_enabled(),
+            FeatureFlag::AvatarInTabBar.is_enabled(),
+            behind_prominent_update,
+        ) {
             let pill = ConstrainedBox::new(
                 Container::new(
                     Flex::row()
@@ -28320,14 +28350,16 @@ impl Workspace {
                                 appearance.ui_font_family(),
                                 PILL_FONT_SIZE,
                             )
-                            .with_color(Fill::warn().into())
+                            .with_color(appearance.theme().accent().into_solid())
                             .finish(),
                         )
                         .with_main_axis_size(MainAxisSize::Max)
                         .with_main_axis_alignment(MainAxisAlignment::Center)
                         .finish(),
                 )
-                .with_border(Border::all(1.).with_border_color(Fill::warn().into()))
+                .with_border(
+                    Border::all(1.).with_border_color(appearance.theme().accent().into_solid()),
+                )
                 .with_corner_radius(CornerRadius::with_all(Radius::Percentage(50.)))
                 .with_uniform_margin(4.)
                 .with_uniform_padding(4.)

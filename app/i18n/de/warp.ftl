@@ -100,9 +100,9 @@ cockpit-fleet-accounts = { $count ->
    *[other] { $count } Konten
 }
 cockpit-fleet-working = ▶ { $count } aktiv
-cockpit-fleet-waiting = ✋ { $count } { $count ->
-    [one] wartet auf Dich
-   *[other] warten auf Dich
+cockpit-fleet-waiting = { $count } { $count ->
+    [one] wartet auf dich
+   *[other] warten auf dich
 }
 cockpit-fleet-more-sessions = … { $count } weitere
 # Review-Cluster. „geprüft" ist bewusst kein „freigegeben": die Markierung ist

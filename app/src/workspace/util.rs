@@ -41,7 +41,7 @@ pub(super) struct WorkspaceMouseStates {
     pub(super) session_config_tab_config_chip_close: MouseStateHandle,
     pub(super) tools_panel_icon: MouseStateHandle,
     pub(super) title_bar_search_bar: MouseStateHandle,
-    /// Hover state of the titlebar attention pulse (`✋ N`, jump-to-next-waiting).
+    /// Hover state of the titlebar attention pulse (amber dot + N, jump-to-next-waiting).
     pub(super) attention_pulse: MouseStateHandle,
     #[cfg(target_family = "wasm")]
     pub(super) warp_logo: MouseStateHandle,

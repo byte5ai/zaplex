@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.2.73] — 2026-11-28
+
+- Titelleiste: Das Wartesignal ist der gezeichnete pulsierende Amber-Punkt mit Anzahl wie im Sessionbaum statt des Textzeichens ◉; die Konten-Übersicht schreibt „1 wartet auf dich“ ohne Handsymbol (#811). Ein bereitliegendes Update erscheint als Pill in der Akzentfarbe, auch ohne Avatar in der Titelleiste (#805).
+
 ## [1.2.72] — 2026-11-28
 
 - Angeheftete Tabs fragen beim Schließen mit einem eigenen, übersetzten Dialog nach statt mit dem englischen Warp-Text über eine geteilte Session; die wirkungslose „Nicht mehr anzeigen“-Box entfällt (#806). Im Dateimanager ist beim Löschen „Abbrechen“ und bei Upload-/Download-Konflikten „Überspringen“ die Enter-Aktion, ein versehentliches Enter löscht oder überschreibt nichts mehr auf dem Server (#809).
