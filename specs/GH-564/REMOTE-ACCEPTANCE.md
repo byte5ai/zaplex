@@ -1,7 +1,12 @@
 # Native Remote-Abnahme
 
 Der manuelle Workflow `gui-explore.yml` bereitet mit `remote_target=true` den
-isolierten Linux-Testendpunkt vor. Er verwendet den bestehenden DMG und dessen
+isolierten Linux-Testendpunkt vor: Der Job `remote_target` startet pro Lauf einen
+GitHub-gehosteten Ubuntu-Runner mit frischem Benutzer `tester` und eigenem
+`sshd` auf Loopback, erreichbar über den TCP-Relay `bore.pub`. Beide Jobs leiten
+die Relay-Ports per HMAC aus einem gemeinsamen Secret und der Run-ID ab; die
+macOS-Seite prüft den gepinnten Host-Schlüssel (`StrictHostKeyChecking yes`).
+Er verwendet den bestehenden DMG und dessen
 passenden Linux-Daemon; kein erneuter App- oder Daemon-Build. Der SSH-Alias
 `zaplex-test` lässt sich über „Add a host“ aus der SSH-Konfiguration importieren.
 
@@ -28,8 +33,10 @@ hoch. Rohe Screenshots, SSH-Konfiguration, Schlüssel und Logs sind kein
 öffentliches CI-Artefakt. Originalaufnahmen werden über den freigegebenen
 GUI-Bedienzugang privat abgeholt und vor einer Veröffentlichung geprüft.
 Der Zugang endet nach zehn Minuten; der Job führt auch bei Fehlern Cleanup aus.
-Die Zielbelegung ist serialisiert. Ein hart verlorener Runner kann keinen
-Cleanup garantieren; der nächste Lauf verweigert dessen vorhandene Daten.
+Das Ziel lebt nur für einen Lauf: Der Cleanup hinterlässt eine Endmarke, danach
+beendet der Linux-Job Tunnel und `sshd`. Ohne Endmarke (etwa bei verlorenem
+macOS-Runner) begrenzt das Job-Timeout die Laufzeit.
 
-Die lokalen Ownership-Prüfungen laufen auf Linux mit
-`python3 script/macos/gui-tests/remote-target-tests`.
+Die Ownership-, Endmarken- und Relay-Prüfungen laufen auf Linux mit
+`python3 script/macos/gui-tests/remote-target-tests`, im Workflow vor dem Start
+des Ziels.

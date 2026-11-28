@@ -6,6 +6,7 @@ operator. Only constructed, endpoint-free facts go into the public artifact.
 """
 
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import time
 
 
 REMOTE = r'''
@@ -32,7 +34,9 @@ if phase == "prepare":
     (root / "acceptance").mkdir()
     print(json.dumps({"exclusive_target": True}))
 else:
+    finished = Path.home() / "acceptance-finished"
     if not root.exists():
+        finished.write_text(run)
         print(json.dumps({"cleanup": "nothing-created"}))
         sys.exit(0)
     assert owner.read_text() == run, "target belongs to another run"
@@ -78,6 +82,8 @@ else:
     destination = trash / f"zaplex-acceptance-{run}"
     assert not destination.exists()
     root.rename(destination)
+    # Lets the per-run Linux target end its job.
+    finished.write_text(run)
     print(json.dumps({"cleanup": "owned-processes-stopped-and-data-trashed",
                       "daemon_processes": daemons, "owned_processes": len(owned)}))
 '''
@@ -88,6 +94,7 @@ else:
 FAILURE_PATTERNS = (
     ("connect-timeout", (b"Connection timed out", b"Operation timed out")),
     ("connection-refused", (b"Connection refused",)),
+    ("connection-closed", (b"Connection closed", b"Connection reset")),
     ("network-unreachable", (b"No route to host", b"Network is unreachable")),
     ("name-resolution", (b"Could not resolve hostname",)),
     ("host-key-mismatch", (b"Host key verification failed", b"REMOTE HOST IDENTIFICATION HAS CHANGED")),
@@ -108,6 +115,42 @@ def failure_class(output):
         if any(needle in output for needle in needles):
             return kind
     return "unclassified"
+
+
+# The Linux target job and this job run in parallel and cannot exchange outputs,
+# so both derive the same relay port sequence from a shared secret and the run.
+RELAY_PORT_COUNT = 8
+RELAY_PORT_BASE = 20000
+RELAY_PORT_SPAN = 40000
+# Every relay port is tried this often before the target counts as unreachable;
+# the Linux job may still be starting when the macOS job gets here.
+RELAY_ROUNDS = 20
+RELAY_ROUND_PAUSE = 15
+HOST_KEY_ALIAS = "zaplex-acceptance-target"
+
+
+def relay_ports(secret, run):
+    ports = []
+    for index in range(RELAY_PORT_COUNT):
+        digest = hmac.new(secret.encode(), f"{run}:{index}".encode(), "sha256").digest()
+        ports.append(RELAY_PORT_BASE + int.from_bytes(digest[:4], "big") % RELAY_PORT_SPAN)
+    return ports
+
+
+def mask(values):
+    # GitHub hides each registered value in all later log output.
+    for value in values:
+        print(f"::add-mask::{value}", flush=True)
+
+
+def ssh_config(relay, port, private):
+    return (f"Host zaplex-test\n  HostName {relay}\n  Port {port}\n  User tester\n"
+            f"  HostKeyAlias {HOST_KEY_ALIAS}\n"
+            f'  IdentityFile "{private / "key"}"\n'
+            f'  UserKnownHostsFile "{private / "known-hosts"}"\n'
+            "  StrictHostKeyChecking yes\n  IdentitiesOnly yes\n  BatchMode yes\n"
+            "  LogLevel ERROR\n  ConnectTimeout 15\n  ServerAliveInterval 15\n"
+            "  ServerAliveCountMax 2\n")
 
 
 def main():
@@ -145,26 +188,44 @@ def main():
         (public / "cleanup.json").write_text(json.dumps(report, indent=2))
         return
 
-    host = os.environ["MACRUNNER_TEST_HOST"]
-    port = os.environ["MACRUNNER_TEST_PORT"]
-    assert re.fullmatch(r"[A-Za-z0-9.:-]+", host)
-    assert port.isdecimal() and 1 <= int(port) <= 65535
+    relay = os.environ["REMOTE_TARGET_RELAY"]
+    assert re.fullmatch(r"[A-Za-z0-9.-]+", relay)
+    secret = os.environ["REMOTE_TARGET_PORT_SECRET"]
+    assert secret.strip(), "missing REMOTE_TARGET_PORT_SECRET"
+    ports = relay_ports(secret, run)
+    mask(ports)
     assert not config.exists(), "expected fresh VM SSH configuration"
     config.parent.mkdir(mode=0o700, exist_ok=True)
-    for filename, variable in (("key", "MACRUNNER_TEST_SSH_KEY"),
-                               ("known-hosts", "MACRUNNER_TEST_KNOWN_HOSTS")):
-        value = os.environ[variable]
-        assert value.strip(), f"missing {variable}"
+    host_key = os.environ["REMOTE_TARGET_HOST_PUBKEY"].strip()
+    assert re.fullmatch(r"ssh-ed25519 [A-Za-z0-9+/=]+", host_key), "unexpected host key format"
+    for filename, value in (("key", os.environ["REMOTE_TARGET_CLIENT_KEY"]),
+                            ("known-hosts", f"{HOST_KEY_ALIAS} {host_key}")):
+        assert value.strip(), f"missing {filename}"
         path = private / filename
         path.write_text(value.rstrip() + "\n")
         path.chmod(0o600)
-    config.write_text(
-        f"Host zaplex-test\n  HostName {host}\n  Port {port}\n  User tester\n"
-        f'  IdentityFile "{private / "key"}"\n'
-        f'  UserKnownHostsFile "{private / "known-hosts"}"\n'
-        "  StrictHostKeyChecking yes\n  IdentitiesOnly yes\n  BatchMode yes\n"
-        "  ConnectTimeout 15\n  ServerAliveInterval 15\n  ServerAliveCountMax 2\n")
-    config.chmod(0o600)
+    # A foreign service on a candidate port fails the pinned host key and is skipped.
+    print("Remote fixture: locate target through the relay", flush=True)
+    reached = None
+    for _ in range(RELAY_ROUNDS):
+        for port in ports:
+            config.write_text(ssh_config(relay, port, private))
+            config.chmod(0o600)
+            try:
+                execute(["ssh", "-F", str(config), "zaplex-test", "true"])
+            except FixtureFailure as failure:
+                last = failure
+                continue
+            except subprocess.TimeoutExpired:
+                last = FixtureFailure("ssh:probe-timeout")
+                continue
+            reached = port
+            break
+        if reached is not None:
+            break
+        time.sleep(RELAY_ROUND_PAUSE)
+    if reached is None:
+        raise last
     (private / "configured").touch()
     report = remote("prepare")
     print("Remote fixture: verify and transfer bundled daemon", flush=True)

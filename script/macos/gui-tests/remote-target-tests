@@ -32,6 +32,19 @@ class RemoteOwnership(unittest.TestCase):
         self.assertEqual((root / "important").read_text(), "keep")
         self.assertFalse((root / "acceptance-owner").exists())
 
+    def test_cleanup_marks_target_finished_for_this_run(self):
+        self.assertEqual(self.call("cleanup").returncode, 0)
+        self.assertEqual((self.home / "acceptance-finished").read_text(), "123")
+        self.assertEqual(self.call("prepare").returncode, 0)
+        result = self.call("cleanup", "123")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.home / "acceptance-finished").read_text(), "123")
+
+    def test_foreign_cleanup_does_not_release_target(self):
+        self.assertEqual(self.call("prepare").returncode, 0)
+        self.assertNotEqual(self.call("cleanup", "456").returncode, 0)
+        self.assertFalse((self.home / "acceptance-finished").exists())
+
     def test_other_run_cannot_clean_up(self):
         self.assertEqual(self.call("prepare").returncode, 0)
         self.assertNotEqual(self.call("cleanup", "456").returncode, 0)
@@ -66,6 +79,8 @@ class FailureClass(unittest.TestCase):
         cases = {
             b"ssh: connect to host 192.0.2.7 port 2222: Connection timed out\r\n": "connect-timeout",
             b"ssh: connect to host target.example port 22: Connection refused\r\n": "connection-refused",
+            b"Connection closed by 192.0.2.7 port 41234\r\n": "connection-closed",
+            b"kex_exchange_identification: read: Connection reset by peer\r\n": "connection-closed",
             b"Host key verification failed.\r\n": "host-key-mismatch",
             b"tester@192.0.2.7: Permission denied (publickey).\r\n": "auth-denied",
             b"FileExistsError: [Errno 17] File exists: '/home/tester/.zaplex'\n": "remote-data-exists",
@@ -81,6 +96,36 @@ class FailureClass(unittest.TestCase):
                                     env={**os.environ, "HOME": home},
                                     capture_output=True, timeout=10)
             self.assertEqual(SCRIPT["failure_class"](result.stderr), "remote-data-exists")
+
+
+
+class RelayDiscovery(unittest.TestCase):
+    def test_ports_are_stable_per_run_and_secret(self):
+        ports = SCRIPT["relay_ports"]
+        first = ports("secret", "123")
+        self.assertEqual(first, ports("secret", "123"))
+        self.assertEqual(len(first), 8)
+        self.assertEqual(len(set(first)), 8)
+        self.assertTrue(all(20000 <= port < 60000 for port in first), first)
+        self.assertNotEqual(first, ports("secret", "124"))
+        self.assertNotEqual(first, ports("other", "123"))
+
+    def test_ssh_pins_alias_key_and_hides_endpoint_noise(self):
+        with tempfile.TemporaryDirectory() as directory:
+            private = Path(directory)
+            config = private / "config"
+            config.write_text(SCRIPT["ssh_config"]("relay.example", 34567, private))
+            result = subprocess.run(["ssh", "-G", "-F", str(config), "zaplex-test"],
+                                    env={**os.environ, "HOME": directory},
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            resolved = dict(line.split(" ", 1) for line in result.stdout.splitlines() if " " in line)
+            self.assertEqual(resolved["hostname"], "relay.example")
+            self.assertEqual(resolved["port"], "34567")
+            self.assertEqual(resolved["hostkeyalias"], SCRIPT["HOST_KEY_ALIAS"])
+            self.assertEqual(resolved["stricthostkeychecking"], "true")
+            self.assertEqual(resolved["loglevel"], "ERROR")
+            self.assertEqual(resolved["userknownhostsfile"], str(private / "known-hosts"))
 
 
 unittest.main()
