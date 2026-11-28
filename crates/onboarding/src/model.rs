@@ -60,7 +60,6 @@ pub enum SelectedSettings {
     Terminal {
         ui_customization: Option<UICustomizationSettings>,
         cli_agent_toolbar_enabled: bool,
-        show_agent_notifications: bool,
     },
     AgentDrivenDevelopment {
         agent_settings: AgentDevelopmentSettings,
@@ -168,7 +167,6 @@ impl OnboardingStateModel {
             OnboardingIntention::Terminal => SelectedSettings::Terminal {
                 ui_customization,
                 cli_agent_toolbar_enabled: self.agent_settings.cli_agent_toolbar_enabled,
-                show_agent_notifications: self.agent_settings.show_agent_notifications,
             },
             OnboardingIntention::AgentDrivenDevelopment => {
                 SelectedSettings::AgentDrivenDevelopment {
@@ -182,8 +180,6 @@ impl OnboardingStateModel {
                         cli_agent_toolbar_enabled: self.agent_settings.cli_agent_toolbar_enabled,
                         session_default: self.agent_settings.session_default,
                         disable_oz: self.agent_settings.disable_oz,
-                        // Agent intention always has notifications enabled (no toggle shown).
-                        show_agent_notifications: true,
                     },
                     project_settings: self.project_settings.clone(),
                     ui_customization,
@@ -333,25 +329,6 @@ impl OnboardingStateModel {
         ctx.notify();
     }
 
-    pub(crate) fn set_show_agent_notifications(
-        &mut self,
-        value: bool,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        if self.agent_settings.show_agent_notifications == value {
-            return;
-        }
-        send_telemetry_from_ctx!(
-            OnboardingEvent::SettingChanged {
-                setting: "show_agent_notifications".to_string(),
-                value: if value { "enabled" } else { "disabled" }.to_string(),
-            },
-            ctx
-        );
-        self.agent_settings.show_agent_notifications = value;
-        ctx.notify();
-    }
-
     pub(crate) fn set_show_code_review_button(
         &mut self,
         value: bool,
@@ -423,9 +400,6 @@ impl OnboardingStateModel {
             }
             OnboardingIntention::Terminal => UICustomizationSettings::terminal_defaults(),
         };
-        // Reset notifications default based on intention.
-        self.agent_settings.show_agent_notifications =
-            matches!(intention, OnboardingIntention::AgentDrivenDevelopment);
         ctx.emit(OnboardingStateEvent::IntentionChanged);
         ctx.notify();
     }

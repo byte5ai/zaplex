@@ -70,8 +70,6 @@ pub struct AgentDevelopmentSettings {
     pub session_default: crate::SessionDefault,
     /// Whether the user chose to disable the Oz AI assistant.
     pub disable_oz: bool,
-    /// Whether agent notifications (mailbox button, toasts, notification items) are shown.
-    pub show_agent_notifications: bool,
 }
 
 impl AgentDevelopmentSettings {
@@ -82,7 +80,6 @@ impl AgentDevelopmentSettings {
             cli_agent_toolbar_enabled: true,
             session_default: crate::SessionDefault::Agent,
             disable_oz: false,
-            show_agent_notifications: true,
         }
     }
 }

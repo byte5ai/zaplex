@@ -406,11 +406,11 @@ impl AgentInputFooter {
 
         let install_plugin_button = ctx.add_typed_action_view(|_ctx| {
             ActionButton::new(
-                crate::t!("ai-footer-enable-notifications"),
+                crate::t!("ai-footer-enable-live-status"),
                 InstallPluginButtonTheme,
             )
             .with_icon(Icon::Download)
-            .with_tooltip(crate::t!("ai-footer-enable-notifications-tooltip"))
+            .with_tooltip(crate::t!("ai-footer-enable-live-status-tooltip"))
             .with_size(cli_button_size)
             .with_tooltip_alignment(TooltipAlignment::Left)
             .with_adjoined_side(AdjoinedSide::Right)
@@ -936,9 +936,6 @@ impl AgentInputFooter {
             }
 
             let ai_settings = AISettings::as_ref(app);
-            if !*ai_settings.show_agent_notifications {
-                return None;
-            }
 
             let session = CLIAgentSessionsModel::as_ref(app).session(self.terminal_view_id)?;
             if !session.is_remote()

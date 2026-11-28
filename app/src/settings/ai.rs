@@ -1302,17 +1302,6 @@ define_settings_group!(AISettings, settings: [
     }
 
 
-    // Controls whether agent notifications (mailbox button, toasts, notification items) are shown.
-    show_agent_notifications: ShowAgentNotifications {
-        type: bool,
-        default: true,
-        supported_platforms: SupportedPlatforms::ALL,
-        sync_to_cloud: SyncToCloud::Globally(RespectUserSyncSetting::Yes),
-        private: false,
-        toml_path: "agents.warp_agent.other.show_agent_notifications",
-        description: "Whether agent notifications are shown.",
-    }
-
     // Zaplex T1-2: completed tool cards are hidden by default (aligned with opencode TUI showDetails behavior).
     // true → by default hide cards in status.is_done() such as RequestCommandOutput / ReadFiles /
     // Grep / FileGlob / RequestFileEdits, keeping only in-progress + error,

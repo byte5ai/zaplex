@@ -100,7 +100,6 @@ fn apply_onboarding_settings_preserves_existing_profile_object_on_existing_user_
                 cli_agent_toolbar_enabled: true,
                 session_default: onboarding::SessionDefault::Agent,
                 disable_oz: false,
-                show_agent_notifications: true,
             },
             project_settings: ProjectOnboardingSettings::default(),
             ui_customization: None,

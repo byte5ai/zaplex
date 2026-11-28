@@ -28,7 +28,6 @@ pub fn apply_onboarding_settings(selected_settings: &SelectedSettings, app: &mut
         SelectedSettings::Terminal {
             ui_customization,
             cli_agent_toolbar_enabled,
-            show_agent_notifications,
         } => {
             if FeatureFlag::ZaplexNewSettingsModes.is_enabled() {
                 if let Some(ui) = ui_customization {
@@ -38,9 +37,6 @@ pub fn apply_onboarding_settings(selected_settings: &SelectedSettings, app: &mut
                     report_if_error!(settings
                         .should_render_cli_agent_footer
                         .set_value(*cli_agent_toolbar_enabled, ctx));
-                    report_if_error!(settings
-                        .show_agent_notifications
-                        .set_value(*show_agent_notifications, ctx));
                 });
             }
         }
@@ -112,9 +108,6 @@ fn apply_agent_settings(agent_settings: &AgentDevelopmentSettings, app: &mut App
         report_if_error!(settings
             .should_render_cli_agent_footer
             .set_value(agent_settings.cli_agent_toolbar_enabled, ctx));
-        report_if_error!(settings
-            .show_agent_notifications
-            .set_value(agent_settings.show_agent_notifications, ctx));
     });
 
     AIExecutionProfilesModel::handle(app).update(app, |profiles, ctx| {

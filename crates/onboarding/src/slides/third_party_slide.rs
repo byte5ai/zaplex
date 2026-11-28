@@ -26,14 +26,12 @@ use warpui::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingCard {
     CliToolbar,
-    Notifications,
 }
 
 #[derive(Debug, Clone)]
 pub enum ThirdPartySlideAction {
     SelectSettingCard { card: SettingCard },
     SetCliAgentToolbarEnabled { enabled: bool },
-    SetShowAgentNotifications { enabled: bool },
     BackClicked,
     NextClicked,
 }
@@ -42,11 +40,8 @@ pub struct ThirdPartySlide {
     onboarding_state: ModelHandle<OnboardingStateModel>,
     selected_setting: Option<SettingCard>,
     cli_toolbar_card_mouse_state: MouseStateHandle,
-    notifications_card_mouse_state: MouseStateHandle,
     cli_toolbar_seg_left_mouse: MouseStateHandle,
     cli_toolbar_seg_right_mouse: MouseStateHandle,
-    notifications_seg_left_mouse: MouseStateHandle,
-    notifications_seg_right_mouse: MouseStateHandle,
     back_button: button::Button,
     next_button: button::Button,
     scroll_state: ClippedScrollStateHandle,
@@ -67,11 +62,8 @@ impl ThirdPartySlide {
             onboarding_state,
             selected_setting: None,
             cli_toolbar_card_mouse_state: MouseStateHandle::default(),
-            notifications_card_mouse_state: MouseStateHandle::default(),
             cli_toolbar_seg_left_mouse: MouseStateHandle::default(),
             cli_toolbar_seg_right_mouse: MouseStateHandle::default(),
-            notifications_seg_left_mouse: MouseStateHandle::default(),
-            notifications_seg_right_mouse: MouseStateHandle::default(),
             back_button: button::Button::default(),
             next_button: button::Button::default(),
             scroll_state: ClippedScrollStateHandle::new(),
@@ -84,8 +76,6 @@ impl ThirdPartySlide {
         "async/png/onboarding/thirdparty_toolbar_enabled_horizontal.png",
         "async/png/onboarding/thirdparty_toolbar_disabled_vertical.png",
         "async/png/onboarding/thirdparty_toolbar_disabled_horizontal.png",
-        "async/png/onboarding/thirdparty_notifications_enabled.png",
-        "async/png/onboarding/thirdparty_notifications_disabled.png",
     ];
 
     fn cli_agent_toolbar_enabled(&self, app: &AppContext) -> bool {
@@ -93,13 +83,6 @@ impl ThirdPartySlide {
             .as_ref(app)
             .agent_settings()
             .cli_agent_toolbar_enabled
-    }
-
-    fn show_agent_notifications(&self, app: &AppContext) -> bool {
-        self.onboarding_state
-            .as_ref(app)
-            .agent_settings()
-            .show_agent_notifications
     }
 
     fn model_intention(&self, app: &AppContext) -> OnboardingIntention {
@@ -110,21 +93,14 @@ impl ThirdPartySlide {
         &self,
         appearance: &Appearance,
         cli_toolbar_enabled: bool,
-        show_agent_notifications: bool,
         intention: OnboardingIntention,
     ) -> Box<dyn Element> {
         let bottom_nav = Align::new(self.render_bottom_nav(appearance, intention)).finish();
 
-        let mut sections = vec![
+        let sections = vec![
             self.render_header(appearance),
             self.render_toolbar_section(appearance, cli_toolbar_enabled),
         ];
-
-        // Only show the notifications toggle for terminal intention.
-        // For agent intention, notifications are always enabled.
-        if matches!(intention, OnboardingIntention::Terminal) {
-            sections.push(self.render_notifications_section(appearance, show_agent_notifications));
-        }
 
         slide_content::onboarding_slide_content(
             sections,
@@ -222,54 +198,6 @@ impl ThirdPartySlide {
         .finish()
     }
 
-    fn render_notifications_section(
-        &self,
-        appearance: &Appearance,
-        show_agent_notifications: bool,
-    ) -> Box<dyn Element> {
-        let is_selected = self.selected_setting == Some(SettingCard::Notifications);
-
-        let card = render_toggle_card(
-            appearance,
-            ToggleCardSpec {
-                title: localized("onboarding-third-party-notifications", "Notifications"),
-                is_expanded: is_selected,
-                is_left_selected: show_agent_notifications,
-                left_label: localized("common-enabled", "Enabled"),
-                right_label: localized("common-disabled", "Disabled"),
-                card_mouse_state: self.notifications_card_mouse_state.clone(),
-                on_expand: Box::new(|ctx, _, _| {
-                    ctx.dispatch_typed_action(ThirdPartySlideAction::SelectSettingCard {
-                        card: SettingCard::Notifications,
-                    });
-                }),
-                left_mouse: self.notifications_seg_left_mouse.clone(),
-                right_mouse: self.notifications_seg_right_mouse.clone(),
-                on_left: Box::new(|ctx, _, _| {
-                    ctx.dispatch_typed_action(ThirdPartySlideAction::SetShowAgentNotifications {
-                        enabled: true,
-                    });
-                }),
-                on_right: Box::new(|ctx, _, _| {
-                    ctx.dispatch_typed_action(ThirdPartySlideAction::SetShowAgentNotifications {
-                        enabled: false,
-                    });
-                }),
-                chips: vec![],
-            },
-        );
-
-        Container::new(
-            Flex::column()
-                .with_main_axis_size(MainAxisSize::Min)
-                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-                .with_child(card)
-                .finish(),
-        )
-        .with_margin_top(16.)
-        .finish()
-    }
-
     fn render_bottom_nav(
         &self,
         appearance: &Appearance,
@@ -316,28 +244,14 @@ impl ThirdPartySlide {
         )
     }
 
-    fn render_visual(
-        &self,
-        cli_toolbar_enabled: bool,
-        show_agent_notifications: bool,
-        vertical: bool,
-    ) -> Box<dyn Element> {
-        if self.selected_setting == Some(SettingCard::Notifications) {
-            let path = if show_agent_notifications {
-                Self::VISUAL_IMAGE_PATHS[4]
-            } else {
-                Self::VISUAL_IMAGE_PATHS[5]
-            };
-            layout::onboarding_right_panel_with_bg(path, layout::FOREGROUND_LAYOUT_CODE_REVIEW)
-        } else {
-            let path = match (cli_toolbar_enabled, vertical) {
-                (true, true) => Self::VISUAL_IMAGE_PATHS[0],
-                (true, false) => Self::VISUAL_IMAGE_PATHS[1],
-                (false, true) => Self::VISUAL_IMAGE_PATHS[2],
-                (false, false) => Self::VISUAL_IMAGE_PATHS[3],
-            };
-            layout::onboarding_right_panel_with_bg(path, layout::FOREGROUND_LAYOUT_THIRD_PARTY)
-        }
+    fn render_visual(&self, cli_toolbar_enabled: bool, vertical: bool) -> Box<dyn Element> {
+        let path = match (cli_toolbar_enabled, vertical) {
+            (true, true) => Self::VISUAL_IMAGE_PATHS[0],
+            (true, false) => Self::VISUAL_IMAGE_PATHS[1],
+            (false, true) => Self::VISUAL_IMAGE_PATHS[2],
+            (false, false) => Self::VISUAL_IMAGE_PATHS[3],
+        };
+        layout::onboarding_right_panel_with_bg(path, layout::FOREGROUND_LAYOUT_THIRD_PARTY)
     }
 }
 
@@ -353,7 +267,6 @@ impl View for ThirdPartySlide {
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
         let appearance = Appearance::as_ref(app);
         let cli_toolbar_enabled = self.cli_agent_toolbar_enabled(app);
-        let show_agent_notifications = self.show_agent_notifications(app);
         let intention = self.model_intention(app);
         let vertical = self
             .onboarding_state
@@ -362,15 +275,8 @@ impl View for ThirdPartySlide {
             .use_vertical_tabs;
 
         layout::static_left(
-            || {
-                self.render_content(
-                    appearance,
-                    cli_toolbar_enabled,
-                    show_agent_notifications,
-                    intention,
-                )
-            },
-            || self.render_visual(cli_toolbar_enabled, show_agent_notifications, vertical),
+            || self.render_content(appearance, cli_toolbar_enabled, intention),
+            || self.render_visual(cli_toolbar_enabled, vertical),
         )
     }
 }
@@ -393,24 +299,14 @@ impl OnboardingSlide for ThirdPartySlide {
         let new_card = match self.selected_setting {
             None => SettingCard::CliToolbar,
             Some(SettingCard::CliToolbar) => SettingCard::CliToolbar,
-            Some(SettingCard::Notifications) => SettingCard::CliToolbar,
         };
         self.selected_setting = Some(new_card);
         ctx.notify();
     }
 
     fn on_down(&mut self, ctx: &mut ViewContext<Self>) {
-        let is_terminal = matches!(self.model_intention(ctx), OnboardingIntention::Terminal);
         let new_card = match self.selected_setting {
-            None => SettingCard::CliToolbar,
-            Some(SettingCard::CliToolbar) => {
-                if is_terminal {
-                    SettingCard::Notifications
-                } else {
-                    SettingCard::CliToolbar
-                }
-            }
-            Some(SettingCard::Notifications) => SettingCard::Notifications,
+            None | Some(SettingCard::CliToolbar) => SettingCard::CliToolbar,
         };
         self.selected_setting = Some(new_card);
         ctx.notify();
@@ -424,12 +320,6 @@ impl OnboardingSlide for ThirdPartySlide {
                 });
                 ctx.notify();
             }
-            Some(SettingCard::Notifications) => {
-                self.onboarding_state.update(ctx, |model, ctx| {
-                    model.set_show_agent_notifications(true, ctx);
-                });
-                ctx.notify();
-            }
             None => {}
         }
     }
@@ -439,12 +329,6 @@ impl OnboardingSlide for ThirdPartySlide {
             Some(SettingCard::CliToolbar) => {
                 self.onboarding_state.update(ctx, |model, ctx| {
                     model.set_cli_agent_toolbar_enabled(false, ctx);
-                });
-                ctx.notify();
-            }
-            Some(SettingCard::Notifications) => {
-                self.onboarding_state.update(ctx, |model, ctx| {
-                    model.set_show_agent_notifications(false, ctx);
                 });
                 ctx.notify();
             }
@@ -469,13 +353,6 @@ impl TypedActionView for ThirdPartySlide {
                 let value = *enabled;
                 self.onboarding_state.update(ctx, |model, ctx| {
                     model.set_cli_agent_toolbar_enabled(value, ctx);
-                });
-                ctx.notify();
-            }
-            ThirdPartySlideAction::SetShowAgentNotifications { enabled } => {
-                let value = *enabled;
-                self.onboarding_state.update(ctx, |model, ctx| {
-                    model.set_show_agent_notifications(value, ctx);
                 });
                 ctx.notify();
             }
