@@ -52,7 +52,8 @@ const CONDUCTOR_ALLOWED: &[&str] = &[
     "local", "opaque", "default", "unknown", "legacy", "opus", "sonnet", "haiku", "fable",
 ];
 /// The daemon runtime key `current`, the `tailscale status` command line,
-/// keymap key names, and the multiplexer product names.
+/// keymap key names, the multiplexer product names, and the SSH user `git`
+/// that marks git-service hosts in `~/.ssh/config`.
 const PANEL_ALLOWED: &[&str] = &[
     "current",
     "tailscale",
@@ -62,9 +63,11 @@ const PANEL_ALLOWED: &[&str] = &[
     "enter",
     "left",
     "right",
+    "escape",
     "tmux",
     "byobu",
     "screen",
+    "git",
 ];
 
 #[derive(Debug)]

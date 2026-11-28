@@ -636,16 +636,25 @@ workspace-left-panel-project-explorer = Projektbrowser
 workspace-left-panel-server-file-browser = Server-Dateien
 workspace-left-panel-skill-manager = Skill-Manager
 workspace-left-panel-ssh-manager = Verbindungen
-workspace-left-panel-ssh-manager-add-cancel = Abbrechen
 workspace-left-panel-ssh-manager-add-heading = Host hinzufügen
 workspace-left-panel-ssh-manager-auth-key = Privater Schlüssel
 workspace-left-panel-ssh-manager-auth-onekey = OneKey
 workspace-left-panel-ssh-manager-auth-password = Passwort
 workspace-left-panel-ssh-manager-candidates-add = Zum SSH-Manager hinzufügen
 workspace-left-panel-ssh-manager-candidates-added = Hinzugefügt
+workspace-left-panel-ssh-manager-candidates-section = SSH-Config
+workspace-left-panel-ssh-manager-candidates-git-service = Git-Dienst
+workspace-left-panel-ssh-manager-candidates-existing = { $count ->
+    [one] { $count } bereits hinzugefügt
+   *[other] { $count } bereits hinzugefügt
+}
+workspace-left-panel-ssh-manager-add-import-selected = { $count ->
+    [0] Hosts hinzufügen
+    [one] { $count } Host hinzufügen
+   *[other] { $count } Hosts hinzufügen
+}
 workspace-left-panel-ssh-manager-candidates-empty = Keine importierbaren Hosts in { $path }
 workspace-left-panel-ssh-manager-candidates-error = SSH-Konfiguration unter { $path } konnte nicht gelesen werden: { $error }
-workspace-left-panel-ssh-manager-candidates-header = Aus { $path }
 workspace-left-panel-ssh-manager-candidates-not-found = Keine SSH-Konfiguration unter { $path } gefunden
 workspace-left-panel-ssh-manager-candidates-refresh = Aus ~/.ssh/config aktualisieren
 workspace-left-panel-ssh-manager-connect = Verbinden
