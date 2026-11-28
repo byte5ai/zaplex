@@ -83,6 +83,7 @@ pub struct Stack {
     size: Option<Vector2F>,
     origin: Option<Point>,
     constrain_absolute_children: bool,
+    size_to_children: bool,
     event_dispatch_mode: EventDispatchMode,
 }
 
@@ -100,6 +101,7 @@ impl Stack {
             size: Default::default(),
             origin: Default::default(),
             constrain_absolute_children: !SHOULD_ENABLE_NEW_STACK_CONSTRAINT_BEHAVIOR,
+            size_to_children: false,
             event_dispatch_mode: if cfg!(debug_assertions) {
                 EventDispatchMode::Waterfall
             } else {
@@ -110,6 +112,15 @@ impl Stack {
 
     pub fn with_constrain_absolute_children(mut self) -> Self {
         self.constrain_absolute_children = true;
+        self
+    }
+
+    /// Size the stack to its non-positioned children instead of growing it to
+    /// the parent's minimum constraint. Use this when the stack only decorates
+    /// a child (e.g. with a tooltip overlay) and must take exactly the child's
+    /// size, so that adding or removing the decoration never changes layout.
+    pub fn with_size_to_children(mut self) -> Self {
+        self.size_to_children = true;
         self
     }
 
@@ -183,7 +194,11 @@ impl Element for Stack {
         ctx: &mut LayoutContext,
         app: &AppContext,
     ) -> Vector2F {
-        let mut size = constraint.min;
+        let mut size = if self.size_to_children {
+            Vector2F::zero()
+        } else {
+            constraint.min
+        };
         for child in &mut self.children {
             if child
                 .element

@@ -935,8 +935,12 @@ impl View for ActionButton {
             // Only wrap in a Stack if we need to show a tooltip.
             // This avoids creating unnecessary layers which can interfere with
             // z-ordering when the button is inside an overlay context.
+            // The stack takes exactly the button's size, so showing the tooltip
+            // never changes the surrounding layout.
             if mouse_state.is_hovered() && self.tooltip.is_some() {
-                let mut stack = Stack::new().with_child(button_element);
+                let mut stack = Stack::new()
+                    .with_size_to_children()
+                    .with_child(button_element);
                 self.maybe_render_tooltip(appearance, app, &mut stack);
                 stack.finish()
             } else {

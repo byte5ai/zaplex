@@ -15,7 +15,7 @@ use crate::{
     TypedActionView,
 };
 use crate::{
-    elements::{ConstrainedBox, EventHandler, ParentElement, Rect, ZIndex},
+    elements::{ConstrainedBox, Container, EventHandler, ParentElement, Rect, ZIndex},
     App, AppContext, Entity, Event, Presenter, ViewContext, ViewHandle, WindowId,
     WindowInvalidation,
 };
@@ -555,4 +555,77 @@ fn position_child_and_assert_location(
             vec![expected_child_bounds]
         );
     });
+}
+
+/// A 20×20 button inside a fixed 26×26 slot, wrapped in a `Container` whose
+/// painted rect reveals the size the stack reports to its parent.
+struct DecoratedSlotView {
+    size_to_children: bool,
+}
+
+impl Entity for DecoratedSlotView {
+    type Event = ();
+}
+
+impl crate::core::View for DecoratedSlotView {
+    fn render(&self, _: &AppContext) -> Box<dyn Element> {
+        let mut stack = Stack::new();
+        if self.size_to_children {
+            stack = stack.with_size_to_children();
+        }
+        let button = ConstrainedBox::new(Rect::new().finish())
+            .with_width(20.)
+            .with_height(20.)
+            .finish();
+        ConstrainedBox::new(Container::new(stack.with_child(button).finish()).finish())
+            .with_width(26.)
+            .with_height(26.)
+            .finish()
+    }
+
+    fn ui_name() -> &'static str {
+        "DecoratedSlotView"
+    }
+}
+
+impl TypedActionView for DecoratedSlotView {
+    type Action = ();
+}
+
+fn painted_rect_sizes(size_to_children: bool) -> Vec<Vector2F> {
+    App::test((), move |mut app| async move {
+        let app = &mut app;
+        let (window_id, _) = app.add_window(WindowStyle::NotStealFocus, move |_| {
+            DecoratedSlotView { size_to_children }
+        });
+        let mut presenter = Presenter::new(window_id);
+        let mut updated = HashSet::new();
+        updated.insert(app.root_view_id(window_id).unwrap());
+        let invalidation = WindowInvalidation {
+            updated,
+            ..Default::default()
+        };
+        app.update(move |ctx| {
+            presenter.invalidate(invalidation, ctx);
+            let scene = presenter.build_scene(vec2f(300., 300.), 1., None, ctx);
+            scene
+                .layers()
+                .flat_map(|layer| layer.rects.iter().map(|r| r.bounds.size()))
+                .collect_vec()
+        })
+    })
+}
+
+#[test]
+fn test_size_to_children_keeps_child_size_in_larger_slot() {
+    // Default stacks grow to the slot's minimum size, so the wrapping
+    // container is painted at 26×26 around the 20×20 button.
+    let default_sizes = painted_rect_sizes(false);
+    assert!(default_sizes.contains(&vec2f(26., 26.)));
+
+    // A stack that only decorates its child must report the child's size;
+    // otherwise adding a tooltip overlay on hover grows the row.
+    let decorated_sizes = painted_rect_sizes(true);
+    assert!(!decorated_sizes.is_empty());
+    assert!(decorated_sizes.iter().all(|size| *size == vec2f(20., 20.)));
 }

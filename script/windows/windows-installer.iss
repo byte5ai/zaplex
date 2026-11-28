@@ -8,7 +8,7 @@
   #define MyAppName "WarpDev"
 #endif
 #ifndef MyAppVersion
-  #define MyAppVersion "1.2.70"
+  #define MyAppVersion "1.2.71"
 #endif
 #ifndef MyAppExeName
   #define MyAppExeName "dev.exe"
