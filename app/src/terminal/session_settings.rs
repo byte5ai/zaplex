@@ -379,15 +379,6 @@ define_settings_group!(SessionSettings, settings: [
         toml_path: "agents.third_party.cli_agent_toolbar_chip_selection_setting",
         description: "Controls the layout of context chips in the CLI Agent toolbar.",
     },
-    notification_toast_duration_secs: NotificationToastDurationSecs {
-        type: u64,
-        default: 8,
-        supported_platforms: SupportedPlatforms::ALL,
-        sync_to_cloud: SyncToCloud::Globally(RespectUserSyncSetting::Yes),
-        private: false,
-        toml_path: "notifications.toast_duration_secs",
-        description: "How long notification toasts are displayed, in seconds.",
-    },
     // Tracks whether the `gh` CLI is installed and authenticated on this machine,
     // used to decide if the GitHub PR chip should be included by default.
     // Not synced because `gh` CLI availability is machine-specific.

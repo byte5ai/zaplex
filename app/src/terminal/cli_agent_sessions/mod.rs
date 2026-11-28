@@ -304,7 +304,7 @@ fn is_valid_persisted_coordinate(value: &str) -> bool {
     !value.trim().is_empty() && !value.chars().any(char::is_control)
 }
 
-/// Events emitted by `CLIAgentSessionsModel` for subscribers (e.g., `AgentNotificationsModel`).
+/// Events emitted by `CLIAgentSessionsModel` for subscribers (e.g., `CockpitModel`).
 #[allow(dead_code)] // `agent` fields on Started/InputSessionChanged/Ended are used for logging and future subscribers.
 #[derive(Debug, Clone)]
 pub enum CLIAgentSessionsModelEvent {

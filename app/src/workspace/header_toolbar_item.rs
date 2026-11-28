@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 
 use crate::features::FeatureFlag;
-use crate::settings::AISettings;
 use crate::ui_components::icons::Icon;
 use crate::workspace::tab_settings::TabSettings;
 
@@ -30,6 +29,9 @@ pub enum HeaderToolbarItemKind {
     ToolsPanel,
     AgentManagement,
     CodeReview,
+    /// The retired Warp notification mailbox. Kept only so saved toolbar
+    /// layouts that still list it keep loading; it is never supported, offered
+    /// or rendered.
     NotificationsMailbox,
 }
 
@@ -66,7 +68,7 @@ impl HeaderToolbarItemKind {
             Self::ToolsPanel => true,
             Self::AgentManagement => false,
             Self::CodeReview => cfg!(feature = "local_fs"),
-            Self::NotificationsMailbox => FeatureFlag::HOANotifications.is_enabled(),
+            Self::NotificationsMailbox => false,
         }
     }
 
@@ -78,7 +80,6 @@ impl HeaderToolbarItemKind {
         }
         match self {
             Self::CodeReview => *TabSettings::as_ref(app).show_code_review_button.value(),
-            Self::NotificationsMailbox => *AISettings::as_ref(app).show_agent_notifications,
             _ => true,
         }
     }
@@ -94,7 +95,7 @@ impl HeaderToolbarItemKind {
     }
 
     pub fn default_right() -> Vec<Self> {
-        vec![Self::CodeReview, Self::NotificationsMailbox]
+        vec![Self::CodeReview]
     }
 
     /// All toolbar item variants (availability filtering is done at the call site).
@@ -104,7 +105,6 @@ impl HeaderToolbarItemKind {
             Self::ToolsPanel,
             Self::AgentManagement,
             Self::CodeReview,
-            Self::NotificationsMailbox,
         ]
     }
 }

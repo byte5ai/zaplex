@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.3.2] — 2026-11-29
+
+- Das von Warp geerbte Benachrichtigungszentrum ist ausgebaut: kein Inbox-Button und keine Toasts pro Agent-Ereignis mehr, die Einstellungen dafür, die Onboarding-Karte und der Inbox-Schritt im Onboarding entfallen. Der Plugin-Chip in der Agenten-Fußzeile heißt „Live-Status aktivieren“, denn das Plugin liefert den Live-Status der Agenten (#804).
+
 ## [1.3.1] — 2026-11-28
 
 - Sicherheitsmeldung behoben: `url` auf 2.5.9 gegen den Stack-Overflow in `Url::origin()` bei verschachtelten `blob:`-URLs (RUSTSEC-2026-0592).

@@ -53,7 +53,6 @@ mod modal;
 mod network;
 mod notebooks;
 mod notification;
-mod notifications;
 mod palette;
 mod persistence;
 mod platform;
@@ -1527,7 +1526,6 @@ fn initialize_app(
     tips::tip_view::init(ctx);
     launch_configs::init(ctx);
     workflows::init(ctx);
-    notifications::init(ctx);
     themes::theme_chooser::init(ctx);
     themes::theme_creator_modal::init(ctx);
     themes::theme_deletion_modal::init(ctx);
@@ -1678,9 +1676,6 @@ fn initialize_app(
     }
     ctx.add_singleton_model(|_| CLIAgentSessionsModel::new());
     ctx.add_singleton_model(BlocklistAIPermissions::new);
-    // Notification center singleton model: must be registered after BlocklistAIHistoryModel
-    // and CLIAgentSessionsModel, because it subscribes to these two models during construction.
-    ctx.add_singleton_model(crate::notifications::model::NotificationsModel::new);
 
     ctx.add_singleton_model(|_| UserProfiles::new(restored_user_profiles));
 
