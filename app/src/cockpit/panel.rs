@@ -20,14 +20,16 @@ use warpui::elements::{
     Border, ChildAnchor, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
     CornerRadius, CrossAxisAlignment, Element, Empty, Fill as ElementFill, Flex, Hoverable,
     MainAxisAlignment, MainAxisSize, MouseStateHandle, Padding, ParentAnchor, ParentElement, Point,
-    Radius, ScrollbarWidth, Shrinkable, Text,
+    Radius, SavePosition, ScrollTarget, ScrollToPositionMode, ScrollbarWidth, Shrinkable, Text,
 };
+use warpui::keymap::FixedBinding;
 use warpui::platform::Cursor;
 use warpui::text_layout::ClipConfig;
 use warpui::windowing::{StateEvent, WindowManager};
 use warpui::{
-    AfterLayoutContext, AppContext, Entity, EntityId, EventContext, LayoutContext, PaintContext,
-    SingletonEntity, SizeConstraint, TypedActionView, View, ViewContext, WindowId,
+    AfterLayoutContext, AppContext, BlurContext, Entity, EntityId, EventContext, FocusContext,
+    LayoutContext, PaintContext, SingletonEntity, SizeConstraint, TypedActionView, View,
+    ViewContext, WindowId,
 };
 use zaplex_cockpit::{
     fleet_conductor_session_count, group_project_sessions, host_conductor_session_count,
@@ -263,6 +265,189 @@ pub struct CockpitPanel {
     /// Tooltip hover state for a row title; keyed by agent key (leaf rows),
     /// session key (multi-agent rows), project key, or host identity.
     conductor_title_states: HashMap<String, MouseStateHandle>,
+    /// Whether the tree itself holds keyboard focus.
+    keyboard_focused: bool,
+    /// The keyboard cursor; drawn like a hovered row while focused.
+    cursor_row: Option<CockpitNavRow>,
+}
+
+/// Stable identity of one navigable tree row.
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum CockpitNavRow {
+    Host(String),
+    Project(String),
+    Session(String),
+    Agent(String),
+}
+
+impl CockpitNavRow {
+    fn position_id(&self) -> String {
+        match self {
+            Self::Host(key) => format!("cockpit-tree-host:{key}"),
+            Self::Project(key) => format!("cockpit-tree-project:{key}"),
+            Self::Session(key) => format!("cockpit-tree-session:{key}"),
+            Self::Agent(key) => format!("cockpit-tree-agent:{key}"),
+        }
+    }
+}
+
+/// One row as the keyboard sees it: its identity, depth, expansion state
+/// (`None` for leaves) and, for agents on a reachable host, the attach action.
+#[derive(Debug)]
+struct NavEntry {
+    row: CockpitNavRow,
+    depth: usize,
+    expanded: Option<bool>,
+    attach: Option<WorkspaceAction>,
+}
+
+/// One host root with the rows shown below it; shared by rendering and
+/// keyboard navigation so both see the same tree.
+struct HostLayout<'a> {
+    host: &'a HostNode,
+    ident: String,
+    expanded: bool,
+    rows: Vec<TreeRow<'a>>,
+}
+
+fn attach_action(host: &HostNode, agent: &SessionSnapshot) -> WorkspaceAction {
+    WorkspaceAction::AttachFleetSession {
+        host: host.host.clone(),
+        host_id: host.host_id.clone(),
+        session_id: agent.session_id.clone(),
+        provider: agent.provider,
+        config_dir: agent.config_dir.clone(),
+        account_email: agent.account_email.clone(),
+        account_id: agent.account_id.clone(),
+        is_local: host.is_local,
+    }
+}
+
+fn nav_row(host: &HostNode, row: &TreeRow<'_>) -> CockpitNavRow {
+    match &row.kind {
+        TreeRowKind::Project { key, .. } => CockpitNavRow::Project(key.clone()),
+        TreeRowKind::SessionContainer { key, .. } => CockpitNavRow::Session(key.clone()),
+        TreeRowKind::SessionLeaf { agent, .. } | TreeRowKind::Agent { agent, .. } => {
+            CockpitNavRow::Agent(session_key(host.is_local, host.host_id.as_deref(), agent))
+        }
+    }
+}
+
+fn nav_entries(layouts: &[HostLayout<'_>]) -> Vec<NavEntry> {
+    let mut entries = Vec::new();
+    for layout in layouts {
+        entries.push(NavEntry {
+            row: CockpitNavRow::Host(layout.ident.clone()),
+            depth: 0,
+            expanded: Some(layout.expanded),
+            attach: None,
+        });
+        let host = layout.host;
+        for row in &layout.rows {
+            let (expanded, attach) = match &row.kind {
+                TreeRowKind::Project { expanded, .. }
+                | TreeRowKind::SessionContainer { expanded, .. } => (Some(*expanded), None),
+                TreeRowKind::SessionLeaf { agent, .. } | TreeRowKind::Agent { agent, .. } => (
+                    None,
+                    host.is_available().then(|| attach_action(host, agent)),
+                ),
+            };
+            entries.push(NavEntry {
+                row: nav_row(host, row),
+                depth: row.depth,
+                expanded,
+                attach,
+            });
+        }
+    }
+    entries
+}
+
+/// Up/Down: the neighbouring row, clamped at both ends; the first row when
+/// the cursor is not on a visible row.
+fn cursor_step(
+    entries: &[NavEntry],
+    cursor: Option<&CockpitNavRow>,
+    forward: bool,
+) -> Option<CockpitNavRow> {
+    let last = entries.len().checked_sub(1)?;
+    let index = match entries.iter().position(|entry| Some(&entry.row) == cursor) {
+        Some(index) if forward => (index + 1).min(last),
+        Some(index) => index.saturating_sub(1),
+        None => 0,
+    };
+    Some(entries[index].row.clone())
+}
+
+#[derive(Debug, Eq, PartialEq)]
+enum CursorMove {
+    Toggle(CockpitNavRow),
+    MoveTo(CockpitNavRow),
+    Stay,
+}
+
+/// Left collapses an open group, otherwise moves to the parent row; Right
+/// opens a closed group, otherwise moves to its first child.
+fn cursor_expand_step(
+    entries: &[NavEntry],
+    cursor: Option<&CockpitNavRow>,
+    expand: bool,
+) -> CursorMove {
+    let Some(index) = entries.iter().position(|entry| Some(&entry.row) == cursor) else {
+        return cursor_step(entries, cursor, true).map_or(CursorMove::Stay, CursorMove::MoveTo);
+    };
+    let entry = &entries[index];
+    let target = match (entry.expanded, expand) {
+        (Some(expanded), _) if expanded != expand => return CursorMove::Toggle(entry.row.clone()),
+        (Some(true), true) => entries
+            .get(index + 1)
+            .filter(|child| child.depth > entry.depth),
+        (_, true) => None,
+        (_, false) => entries[..index]
+            .iter()
+            .rev()
+            .find(|parent| parent.depth < entry.depth),
+    };
+    target.map_or(CursorMove::Stay, |target| {
+        CursorMove::MoveTo(target.row.clone())
+    })
+}
+
+pub fn init(app: &mut AppContext) {
+    use warpui::keymap::macros::*;
+
+    app.register_fixed_bindings(vec![
+        FixedBinding::new(
+            "up",
+            CockpitPanelAction::CursorPrevious,
+            id!("CockpitPanelNavigation"),
+        ),
+        FixedBinding::new(
+            "down",
+            CockpitPanelAction::CursorNext,
+            id!("CockpitPanelNavigation"),
+        ),
+        FixedBinding::new(
+            "left",
+            CockpitPanelAction::CursorCollapse,
+            id!("CockpitPanelNavigation"),
+        ),
+        FixedBinding::new(
+            "right",
+            CockpitPanelAction::CursorExpand,
+            id!("CockpitPanelNavigation"),
+        ),
+        FixedBinding::new(
+            "enter",
+            CockpitPanelAction::CursorActivate,
+            id!("CockpitPanelNavigation"),
+        ),
+        FixedBinding::new(
+            "space",
+            CockpitPanelAction::CursorActivate,
+            id!("CockpitPanelNavigation"),
+        ),
+    ]);
 }
 
 /// Stable identity of a project group within the tree: the host identity plus
@@ -830,6 +1015,8 @@ impl CockpitPanel {
             conductor_session_states: HashMap::new(),
             expanded_sessions: HashMap::new(),
             conductor_title_states: HashMap::new(),
+            keyboard_focused: false,
+            cursor_row: None,
         };
         me.sync_conductor_states(ctx);
         me
@@ -1127,8 +1314,9 @@ impl CockpitPanel {
             .cloned()
             .unwrap_or_default();
         let key = key.to_string();
+        let cursor = self.is_cursor(&CockpitNavRow::Host(key.clone()));
         Hoverable::new(handle, move |mouse| {
-            tree_row(row, mouse.is_hovered(), focused, appearance)
+            tree_row(row, mouse.is_hovered() || cursor, focused, appearance)
         })
         .with_cursor(Cursor::PointingHand)
         .on_click(move |ctx, _, _| {
@@ -1374,26 +1562,18 @@ impl CockpitPanel {
             .is_available()
             .then(|| self.conductor_row_states.get(&key).cloned())
             .flatten();
+        let cursor = self.is_cursor(&CockpitNavRow::Agent(key));
         match row_state {
             Some(state) => {
-                let action = WorkspaceAction::AttachFleetSession {
-                    host: host.host.clone(),
-                    host_id: host_id.map(str::to_string),
-                    session_id: agent.session_id.clone(),
-                    provider: agent.provider,
-                    config_dir: agent.config_dir.clone(),
-                    account_email: agent.account_email.clone(),
-                    account_id: agent.account_id.clone(),
-                    is_local: host.is_local,
-                };
+                let action = attach_action(host, agent);
                 Hoverable::new(state, move |mouse| {
-                    tree_row(line, mouse.is_hovered(), focused, appearance)
+                    tree_row(line, mouse.is_hovered() || cursor, focused, appearance)
                 })
                 .with_cursor(Cursor::PointingHand)
                 .on_click(move |ctx, _, _| ctx.dispatch_typed_action(action.clone()))
                 .finish()
             }
-            None => tree_row(line, false, focused, appearance),
+            None => tree_row(line, cursor, focused, appearance),
         }
     }
 
@@ -1456,8 +1636,9 @@ impl CockpitPanel {
             .cloned()
             .unwrap_or_default();
         let key = key.to_string();
+        let cursor = self.is_cursor(&CockpitNavRow::Session(key.clone()));
         Hoverable::new(handle, move |mouse| {
-            tree_row(row, mouse.is_hovered(), focused, appearance)
+            tree_row(row, mouse.is_hovered() || cursor, focused, appearance)
         })
         .with_cursor(Cursor::PointingHand)
         .on_click(move |ctx, _, _| {
@@ -1543,6 +1724,114 @@ impl CockpitPanel {
         container.finish()
     }
 
+    /// The rows below each host root, as rendered: collapsed hosts carry
+    /// none. Without a focused terminal no row is marked focused.
+    fn host_layouts<'a>(
+        &self,
+        tree: &'a FleetTree,
+        focused_terminal: Option<EntityId>,
+        app: &AppContext,
+    ) -> Vec<HostLayout<'a>> {
+        tree.hosts
+            .iter()
+            .map(|host| {
+                let is_local = host.is_local;
+                let host_id = host.host_id.as_deref();
+                let ident = host_ident(is_local, host_id);
+                let expanded = self.expanded_hosts.get(&ident).copied().unwrap_or(true);
+                let is_focused = |agent: &SessionSnapshot| {
+                    focused_terminal.is_some()
+                        && terminal_for_inventory_session(agent, is_local, host_id, app)
+                            == focused_terminal
+                };
+                let rows = if expanded {
+                    host.projects
+                        .iter()
+                        .flat_map(|project| {
+                            let pkey = project_key(&ident, &project.root);
+                            let project_expanded =
+                                self.expanded_projects.get(&pkey).copied().unwrap_or(true);
+                            project_tree_rows(
+                                &project.name,
+                                group_project_sessions(is_local, host_id, &project.sessions),
+                                pkey,
+                                project_expanded,
+                                |key| self.expanded_sessions.get(key).copied().unwrap_or(true),
+                                &is_focused,
+                            )
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                HostLayout {
+                    host,
+                    ident,
+                    expanded,
+                    rows,
+                }
+            })
+            .collect()
+    }
+
+    fn is_cursor(&self, row: &CockpitNavRow) -> bool {
+        self.keyboard_focused && self.cursor_row.as_ref() == Some(row)
+    }
+
+    fn current_nav_entries(&self, app: &AppContext) -> Vec<NavEntry> {
+        let inventory = CockpitModel::as_ref(app).inventory().clone();
+        nav_entries(&self.host_layouts(&inventory, None, app))
+    }
+
+    fn set_cursor(&mut self, row: CockpitNavRow, ctx: &mut ViewContext<Self>) {
+        self.session_scroll_state.scroll_to_position(ScrollTarget {
+            position_id: row.position_id(),
+            mode: ScrollToPositionMode::FullyIntoView,
+        });
+        self.cursor_row = Some(row);
+        ctx.notify();
+    }
+
+    fn move_cursor(&mut self, forward: bool, ctx: &mut ViewContext<Self>) {
+        let entries = self.current_nav_entries(ctx);
+        if let Some(row) = cursor_step(&entries, self.cursor_row.as_ref(), forward) {
+            self.set_cursor(row, ctx);
+        }
+    }
+
+    fn toggle_row(&mut self, row: &CockpitNavRow, ctx: &mut ViewContext<Self>) {
+        let action = match row {
+            CockpitNavRow::Host(key) => CockpitPanelAction::ToggleHost(key.clone()),
+            CockpitNavRow::Project(key) => CockpitPanelAction::ToggleProject(key.clone()),
+            CockpitNavRow::Session(key) => CockpitPanelAction::ToggleSession(key.clone()),
+            CockpitNavRow::Agent(_) => return,
+        };
+        self.handle_action(&action, ctx);
+    }
+
+    fn cursor_expand(&mut self, expand: bool, ctx: &mut ViewContext<Self>) {
+        let entries = self.current_nav_entries(ctx);
+        match cursor_expand_step(&entries, self.cursor_row.as_ref(), expand) {
+            CursorMove::Toggle(row) => self.toggle_row(&row, ctx),
+            CursorMove::MoveTo(row) => self.set_cursor(row, ctx),
+            CursorMove::Stay => {}
+        }
+    }
+
+    fn cursor_activate(&mut self, ctx: &mut ViewContext<Self>) {
+        let entries = self.current_nav_entries(ctx);
+        let Some(entry) = entries
+            .into_iter()
+            .find(|entry| Some(&entry.row) == self.cursor_row.as_ref())
+        else {
+            return;
+        };
+        match entry.attach {
+            Some(action) => ctx.dispatch_typed_action(&action),
+            None => self.toggle_row(&entry.row, ctx),
+        }
+    }
+
     /// The glanceable **Conductor** for the sidebar: the unified cross-host
     /// inventory as `Host → Project → Session → Agent`, displayed by the B+
     /// rule of #505 ([`project_tree_rows`]). Local is always present; remote
@@ -1606,11 +1895,16 @@ impl CockpitPanel {
                 .finish(),
             );
 
-        for (host_index, host) in tree.hosts.iter().enumerate() {
+        for (host_index, layout) in self
+            .host_layouts(tree, focused_terminal, app)
+            .iter()
+            .enumerate()
+        {
+            let host = layout.host;
             let is_local = host.is_local;
             let host_id = host.host_id.as_deref();
-            let ident = host_ident(is_local, host_id);
-            let host_expanded = self.expanded_hosts.get(&ident).copied().unwrap_or(true);
+            let ident = &layout.ident;
+            let host_expanded = layout.expanded;
             let is_focused = |agent: &SessionSnapshot| {
                 focused_terminal.is_some()
                     && terminal_for_inventory_session(agent, is_local, host_id, app)
@@ -1624,13 +1918,13 @@ impl CockpitPanel {
                     .iter()
                     .flat_map(|project| project.sessions.iter())
                     .any(&is_focused);
-            let mut host_row = Container::new(self.render_host_header(
-                host,
-                &ident,
-                host_expanded,
-                host_focused,
-                appearance,
-            ));
+            let mut host_row = Container::new(
+                SavePosition::new(
+                    self.render_host_header(host, ident, host_expanded, host_focused, appearance),
+                    &CockpitNavRow::Host(ident.clone()).position_id(),
+                )
+                .finish(),
+            );
             if host_index > 0 {
                 host_row = host_row.with_margin_top(HOST_GROUP_GAP);
             }
@@ -1638,26 +1932,14 @@ impl CockpitPanel {
             if !host_expanded {
                 continue;
             }
-            for project in &host.projects {
-                let pkey = project_key(&ident, &project.root);
-                let project_expanded = self.expanded_projects.get(&pkey).copied().unwrap_or(true);
-                let rows = project_tree_rows(
-                    &project.name,
-                    group_project_sessions(is_local, host_id, &project.sessions),
-                    pkey,
-                    project_expanded,
-                    |key| self.expanded_sessions.get(key).copied().unwrap_or(true),
-                    is_focused,
+            for row in &layout.rows {
+                col = col.with_child(
+                    SavePosition::new(
+                        self.render_tree_row(row, host, managed_fleet, animate_waiting, appearance),
+                        &nav_row(host, row).position_id(),
+                    )
+                    .finish(),
                 );
-                for row in &rows {
-                    col = col.with_child(self.render_tree_row(
-                        row,
-                        host,
-                        managed_fleet,
-                        animate_waiting,
-                        appearance,
-                    ));
-                }
             }
             if host.projects.is_empty() {
                 let message = empty_inventory_message(host.inventory_status, host.is_local);
@@ -1870,12 +2152,13 @@ impl CockpitPanel {
             .cloned()
             .unwrap_or_default();
         let pkey_owned = pkey.to_string();
+        let cursor = self.is_cursor(&CockpitNavRow::Project(pkey_owned.clone()));
         let label = label.clone();
         Hoverable::new(handle, move |mouse| {
             // A project row reads as a muted group label; a merged row is its
             // only session and takes that session's title tone instead.
             let name_color = match session_state.map(title_tone) {
-                _ if mouse.is_hovered() => main_c,
+                _ if mouse.is_hovered() || cursor => main_c,
                 Some(TitleTone::Active) => main_c,
                 Some(TitleTone::Quiet) | None => muted_c,
             };
@@ -1919,7 +2202,7 @@ impl CockpitPanel {
             }
             tree_row(
                 row.with_main_axis_size(MainAxisSize::Max).finish(),
-                mouse.is_hovered(),
+                mouse.is_hovered() || cursor,
                 focused,
                 appearance,
             )
@@ -1935,6 +2218,35 @@ impl CockpitPanel {
 impl View for CockpitPanel {
     fn ui_name() -> &'static str {
         "CockpitPanel"
+    }
+
+    fn on_focus(&mut self, focus_ctx: &FocusContext, ctx: &mut ViewContext<Self>) {
+        if focus_ctx.is_self_focused() {
+            self.keyboard_focused = true;
+            let entries = self.current_nav_entries(ctx);
+            if !entries
+                .iter()
+                .any(|entry| Some(&entry.row) == self.cursor_row.as_ref())
+            {
+                self.cursor_row = entries.first().map(|entry| entry.row.clone());
+            }
+            ctx.notify();
+        }
+    }
+
+    fn on_blur(&mut self, blur_ctx: &BlurContext, ctx: &mut ViewContext<Self>) {
+        if blur_ctx.is_self_blurred() {
+            self.keyboard_focused = false;
+            ctx.notify();
+        }
+    }
+
+    fn keymap_context(&self, _ctx: &AppContext) -> warpui::keymap::Context {
+        let mut context = Self::default_keymap_context();
+        if self.keyboard_focused {
+            context.set.insert("CockpitPanelNavigation");
+        }
+        context
     }
 
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
@@ -2011,6 +2323,12 @@ pub enum CockpitPanelAction {
     ToggleProject(String),
     /// Collapse/expand a terminal/PTY Session container. Absent means expanded.
     ToggleSession(String),
+    CursorPrevious,
+    CursorNext,
+    CursorCollapse,
+    CursorExpand,
+    /// Enter/Space: attach the agent under the cursor, or fold its group.
+    CursorActivate,
 }
 
 impl TypedActionView for CockpitPanel {
@@ -2034,6 +2352,11 @@ impl TypedActionView for CockpitPanel {
                 self.expanded_sessions.insert(key.clone(), !current);
                 ctx.notify();
             }
+            CockpitPanelAction::CursorPrevious => self.move_cursor(false, ctx),
+            CockpitPanelAction::CursorNext => self.move_cursor(true, ctx),
+            CockpitPanelAction::CursorCollapse => self.cursor_expand(false, ctx),
+            CockpitPanelAction::CursorExpand => self.cursor_expand(true, ctx),
+            CockpitPanelAction::CursorActivate => self.cursor_activate(ctx),
         }
     }
 }

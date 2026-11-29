@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.7.0] — 2026-11-29
+
+- Cockpit-Baum per Tastatur: ↑/↓ bewegen die Auswahl, ← klappt eine Gruppe zu oder springt zur übergeordneten Zeile, → klappt auf oder springt zum ersten Eintrag, Enter/Leertaste öffnet den Agenten bzw. klappt die Gruppe um (#814).
+
 ## [1.6.0] — 2026-11-29
 
 - Verbindungen-Panel per Tastatur: F2 benennt einen Ordner um oder öffnet den Server-Editor, Entf bzw. ⌘⌫ löscht mit Bestätigung (auf einer Session-Zeile: Session beenden), Umschalt-F10 öffnet das Kontextmenü, das sich mit ↑/↓, Enter und Esc bedienen lässt (#814).
