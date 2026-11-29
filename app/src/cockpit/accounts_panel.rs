@@ -8,7 +8,6 @@
 use std::collections::HashMap;
 
 use warp_core::ui::appearance::Appearance;
-use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     ChildView, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
     CornerRadius, CrossAxisAlignment, DispatchEventResult, Element, EventHandler,
@@ -32,6 +31,7 @@ use crate::cockpit::style::{
     account_identity_subline, provider_mark, utilisation_coloru, utilisation_track, zone_card,
     BLOCK_RADIUS, METER_LABEL_WIDTH,
 };
+use crate::ui_components::item_highlight::ItemHighlightState;
 use crate::view_components::action_button::{ActionButton, ButtonSize, SecondaryTheme};
 
 const HEAT_BAR_HEIGHT: f32 = 6.0;
@@ -497,12 +497,11 @@ impl CockpitAccountsPanel {
                 .with_uniform_padding(CARD_PADDING)
                 .with_margin_bottom(CARD_SPACING)
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(BLOCK_RADIUS)));
-            if is_cursor {
-                c = c.with_background(internal_colors::fg_overlay_3(theme));
-            } else if is_selected {
-                c = c.with_background(internal_colors::fg_overlay_2(theme));
-            } else if mouse.is_hovered() {
-                c = c.with_background(internal_colors::fg_overlay_1(theme));
+            // The keyboard cursor reads like the pointer, as in the session tree.
+            let highlight =
+                ItemHighlightState::from_flags(is_selected, mouse.is_hovered() || is_cursor);
+            if let Some(fill) = highlight.background_color(appearance) {
+                c = c.with_background(fill);
             }
             c.finish()
         })

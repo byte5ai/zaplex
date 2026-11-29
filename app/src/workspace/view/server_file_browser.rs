@@ -19,7 +19,6 @@ use remote_server::proto::{
 use uuid::Uuid;
 use walkdir::WalkDir;
 use warp_completer::completer::CommandExitStatus;
-use warp_core::ui::theme::color::internal_colors;
 use warp_core::{HostId, SessionId};
 use warp_util::standardized_path::StandardizedPath;
 use warpui::clipboard::ClipboardContent;
@@ -53,6 +52,7 @@ use crate::menu::{
 use crate::remote_server::manager::RemoteServerManager;
 use crate::terminal::model::session::{ExecuteCommandOptions, Session};
 use crate::ui_components::icons::Icon;
+use crate::ui_components::item_highlight::ItemHighlightState;
 
 const TOOLBAR_BUTTON_SIZE: f32 = 26.0;
 const TOOLBAR_ICON_SIZE: f32 = 14.0;
@@ -3540,8 +3540,10 @@ fn render_entry_row(
             .with_padding_left(ITEM_PADDING_HORIZONTAL)
             .with_padding_right(ITEM_PADDING_HORIZONTAL)
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)));
-        if is_selected {
-            container = container.with_background(internal_colors::fg_overlay_3(theme));
+        if let Some(fill) =
+            ItemHighlightState::from_flags(is_selected, false).background_color(appearance)
+        {
+            container = container.with_background(fill);
         }
         container.finish()
     });

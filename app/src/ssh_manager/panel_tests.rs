@@ -773,8 +773,12 @@ fn right_click_moves_visible_focus_to_the_context_menu_target() {
                 ctx.simulate_window_event(event, window_id, presenter.clone());
             });
         }
-        let selection_background: ElementFill =
-            app.read(|ctx| internal_colors::fg_overlay_3(Appearance::as_ref(ctx).theme()).into());
+        let selection_background: ElementFill = app.read(|ctx| {
+            ItemHighlightState::Selected
+                .background_color(Appearance::as_ref(ctx))
+                .unwrap()
+                .into()
+        });
         let scene = render(&mut app);
         assert!(
             scene.layers().flat_map(|layer| &layer.rects).any(|rect| {

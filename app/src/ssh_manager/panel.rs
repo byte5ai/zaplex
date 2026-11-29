@@ -78,6 +78,7 @@ use crate::ssh_manager::{
 use crate::terminal::view::{terminal_identity, TerminalIdentity};
 use crate::ui_components::compact_row_action::CompactRowAction;
 use crate::ui_components::icons::Icon;
+use crate::ui_components::item_highlight::ItemHighlightState;
 use crate::ui_components::modal_frame;
 use crate::view_components::action_button::{
     ActionButton, DangerPrimaryTheme, NakedTheme, SecondaryTheme,
@@ -4556,8 +4557,10 @@ impl SshManagerPanel {
                 .with_padding_top(ITEM_PADDING_VERTICAL)
                 .with_padding_bottom(ITEM_PADDING_VERTICAL)
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)));
-            if mouse.is_hovered() || focused {
-                row = row.with_background(internal_colors::fg_overlay_3(theme));
+            if let Some(fill) = ItemHighlightState::from_flags(focused, mouse.is_hovered())
+                .background_color(appearance)
+            {
+                row = row.with_background(fill);
             }
             let mut stack = Stack::new().with_child(row.finish());
             if mouse.is_hovered() {
@@ -5090,10 +5093,10 @@ impl SshManagerPanel {
                 .with_padding_left(ITEM_PADDING_HORIZONTAL)
                 .with_padding_right(ITEM_PADDING_HORIZONTAL)
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)));
-            if is_selected {
-                c = c.with_background(internal_colors::fg_overlay_3(theme));
-            } else if mouse.is_hovered() {
-                c = c.with_background(internal_colors::fg_overlay_1(theme));
+            if let Some(fill) = ItemHighlightState::from_flags(is_selected, mouse.is_hovered())
+                .background_color(appearance)
+            {
+                c = c.with_background(fill);
             }
             c.finish()
         })
