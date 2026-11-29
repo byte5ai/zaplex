@@ -49,7 +49,7 @@ pub trait GistOps: Send + Sync {
     fn get_gist_content(&self, platform: SyncPlatform, token: String, gist_id: String) -> impl std::future::Future<Output = Result<String, GistClientError>> + Send;
 }
 
-/// Gist API client supporting GitHub and Gitee
+/// Gist API client for GitHub
 pub struct GistClient {
     client: Client,
 }
@@ -75,11 +75,10 @@ impl GistClient {
         Self { client }
     }
 
-    /// Build auth header: GitHub uses Bearer, Gitee uses token prefix
+    /// Build the auth header (GitHub uses a Bearer token)
     fn auth_header(platform: SyncPlatform, token: &str) -> String {
         match platform {
             SyncPlatform::GitHub => format!("Bearer {token}"),
-            SyncPlatform::Gitee => format!("token {token}"),
         }
     }
 
@@ -109,7 +108,7 @@ impl GistClient {
 
         let user: serde_json::Value = resp.json().await?;
         // A successful response must contain the login field; if missing, the response is not from the expected
-        // GitHub/Gitee /user endpoint (may be SSO intercept page / proxy-forged 200), don't misinterpret as validated
+        // GitHub /user endpoint (may be SSO intercept page / proxy-forged 200), don't misinterpret as validated
         let login = user["login"].as_str().ok_or_else(|| GistClientError::Api {
             status: 200,
             body: "Response missing login field; token not actually validated".to_string(),
@@ -331,19 +330,13 @@ mod tests {
         assert_eq!(header, "Bearer mytoken");
     }
 
-    #[test]
-    fn test_auth_header_gitee() {
-        let header = GistClient::auth_header(SyncPlatform::Gitee, "mytoken");
-        assert_eq!(header, "token mytoken");
-    }
-
     #[tokio::test]
     async fn test_empty_token_returns_no_token_error() {
         // In test environment, rustls default provider is not installed; install it first (ignore duplicate install failures)
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let client = GistClient::new();
         // validate_token / find_gist / create_gist / update_gist / get_gist_content should return NoToken immediately on empty token, without making any HTTP requests
-        for platform in [SyncPlatform::GitHub, SyncPlatform::Gitee] {
+        for platform in [SyncPlatform::GitHub] {
             let r = client.validate_token(platform, "").await;
             assert!(matches!(r, Err(GistClientError::NoToken)), "validate_token empty token");
             let r = client.find_gist(platform, "").await;

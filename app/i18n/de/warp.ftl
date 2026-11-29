@@ -1874,10 +1874,8 @@ settings-network-test-failed-tcp = ❌ Proxy nicht erreichbar: {$error}
 settings-network-test-failed-http = ❌ Verbindung fehlgeschlagen: {$error}
 
 # ── Einstellungen: Cloud-Synchronisierung ────────────────────────────────────
-settings-cloud-sync-description = Konfiguriere die Cloud-Synchronisierung über GitHub Gist oder Gitee Gist. Deine Einstellungen werden verschlüsselt und als geheimes Gist gespeichert.
+settings-cloud-sync-description = Konfiguriere die Cloud-Synchronisierung über GitHub Gist. Deine Einstellungen werden verschlüsselt und als geheimes Gist gespeichert.
 settings-cloud-sync-scope-note = Derzeit werden nur Konfigurationen verwalteter SSH-Server synchronisiert.
-settings-cloud-sync-platform-label = Synchronisierungsplattform
-settings-cloud-sync-platform-description = Cloud-Dienst für die Synchronisierung auswählen
 settings-cloud-sync-token-label = Zugriffs-Token
 settings-cloud-sync-token-description = Persönliches Zugriffs-Token mit Gist-Berechtigung
 settings-cloud-sync-token-placeholder = Zugriffs-Token eingeben…

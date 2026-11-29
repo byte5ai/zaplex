@@ -10,7 +10,6 @@ use thiserror::Error;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncPlatform {
     GitHub,
-    Gitee,
 }
 
 impl SyncPlatform {
@@ -18,7 +17,6 @@ impl SyncPlatform {
     pub fn base_url(&self) -> &str {
         match self {
             Self::GitHub => "https://api.github.com",
-            Self::Gitee => "https://gitee.com/api/v5",
         }
     }
 
@@ -26,7 +24,6 @@ impl SyncPlatform {
     pub fn label(&self) -> &str {
         match self {
             Self::GitHub => "GitHub",
-            Self::Gitee => "Gitee",
         }
     }
 
@@ -34,7 +31,6 @@ impl SyncPlatform {
     pub fn to_db_str(&self) -> &str {
         match self {
             Self::GitHub => "github",
-            Self::Gitee => "gitee",
         }
     }
 }
@@ -107,19 +103,11 @@ mod tests {
     #[test]
     fn test_sync_platform_base_url() {
         assert_eq!(SyncPlatform::GitHub.base_url(), "https://api.github.com");
-        assert_eq!(SyncPlatform::Gitee.base_url(), "https://gitee.com/api/v5");
     }
 
     #[test]
     fn test_sync_platform_label() {
         assert_eq!(SyncPlatform::GitHub.label(), "GitHub");
-        assert_eq!(SyncPlatform::Gitee.label(), "Gitee");
-    }
-
-    #[test]
-    fn test_sync_platform_equality() {
-        assert_eq!(SyncPlatform::GitHub, SyncPlatform::GitHub);
-        assert_ne!(SyncPlatform::GitHub, SyncPlatform::Gitee);
     }
 
     #[test]
