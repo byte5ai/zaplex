@@ -1160,6 +1160,24 @@ fn delete_on_a_focused_session_row_asks_to_end_that_session() {
             assert_eq!(pending.pty_session_id, "delete-pty");
             assert_eq!(pending.pty_generation, 3);
         });
+
+        // The confirmation answers to Escape and Enter like every modal.
+        assert!(press_panel_key(&mut app, window_id, &presenter, "escape"));
+        panel.read(&app, |panel, _| {
+            assert!(panel.pending_end.is_none());
+            assert!(
+                !panel.sessions_error.contains_key("delete-host"),
+                "Escape must not end the session"
+            );
+        });
+        assert!(press_panel_key(&mut app, window_id, &presenter, "delete"));
+        assert!(press_panel_key(&mut app, window_id, &presenter, "enter"));
+        panel.read(&app, |panel, _| {
+            assert!(panel.pending_end.is_none());
+            // The fixture has no saved host, so a confirmed end reports that
+            // instead of reaching a daemon.
+            assert!(panel.sessions_error.contains_key("delete-host"));
+        });
     });
 }
 

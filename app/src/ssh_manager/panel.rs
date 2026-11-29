@@ -79,10 +79,8 @@ use crate::terminal::view::{terminal_identity, TerminalIdentity};
 use crate::ui_components::compact_row_action::CompactRowAction;
 use crate::ui_components::icons::Icon;
 use crate::ui_components::item_highlight::ItemHighlightState;
-use crate::ui_components::modal_frame;
-use crate::view_components::action_button::{
-    ActionButton, DangerPrimaryTheme, NakedTheme, SecondaryTheme,
-};
+use crate::ui_components::modal_frame::{self, ConfirmKind};
+use crate::view_components::action_button::{ActionButton, SecondaryTheme};
 use crate::view_components::DismissibleToast;
 use crate::workspace::ToastStack;
 
@@ -768,6 +766,16 @@ pub fn init(app: &mut AppContext) {
             id!("SshManagerPanelContextMenu"),
         ),
     ]);
+    app.register_fixed_bindings(modal_frame::confirmation_bindings(
+        SshManagerPanelAction::CancelDelete,
+        SshManagerPanelAction::ConfirmDelete,
+        id!("SshManagerDeleteConfirm"),
+    ));
+    app.register_fixed_bindings(modal_frame::confirmation_bindings(
+        SshManagerPanelAction::CancelEndSession,
+        SshManagerPanelAction::ConfirmEndSession,
+        id!("SshManagerEndSessionConfirm"),
+    ));
 }
 
 #[derive(Clone, Debug)]
@@ -1325,30 +1333,32 @@ impl SshManagerPanel {
         let delete_confirm_close_btn =
             ctx.add_view(|_| modal_frame::close_button(SshManagerPanelAction::CancelDelete));
         let delete_confirm_cancel_btn = ctx.add_typed_action_view(|_| {
-            ActionButton::new(crate::t!("common-cancel"), NakedTheme).on_click(|ctx| {
-                ctx.dispatch_typed_action(SshManagerPanelAction::CancelDelete);
-            })
+            modal_frame::cancel_button(
+                crate::t!("common-cancel"),
+                SshManagerPanelAction::CancelDelete,
+            )
         });
         let delete_confirm_confirm_btn = ctx.add_typed_action_view(|_| {
-            ActionButton::new(crate::t!("common-delete"), DangerPrimaryTheme).on_click(|ctx| {
-                ctx.dispatch_typed_action(SshManagerPanelAction::ConfirmDelete);
-            })
+            modal_frame::confirm_button(
+                crate::t!("common-delete"),
+                ConfirmKind::Destructive,
+                SshManagerPanelAction::ConfirmDelete,
+            )
         });
         let end_confirm_close_btn =
             ctx.add_view(|_| modal_frame::close_button(SshManagerPanelAction::CancelEndSession));
         let end_confirm_cancel_btn = ctx.add_typed_action_view(|_| {
-            ActionButton::new(crate::t!("common-cancel"), NakedTheme).on_click(|ctx| {
-                ctx.dispatch_typed_action(SshManagerPanelAction::CancelEndSession);
-            })
+            modal_frame::cancel_button(
+                crate::t!("common-cancel"),
+                SshManagerPanelAction::CancelEndSession,
+            )
         });
         let end_confirm_confirm_btn = ctx.add_typed_action_view(|_| {
-            ActionButton::new(
+            modal_frame::confirm_button(
                 crate::t!("workspace-left-panel-ssh-manager-session-end-confirm"),
-                DangerPrimaryTheme,
+                ConfirmKind::Destructive,
+                SshManagerPanelAction::ConfirmEndSession,
             )
-            .on_click(|ctx| {
-                ctx.dispatch_typed_action(SshManagerPanelAction::ConfirmEndSession);
-            })
         });
 
         let mut me = Self {
@@ -2347,6 +2357,9 @@ impl SshManagerPanel {
             Ok(Some(pending)) => {
                 self.delete_confirm_scroll_state.scroll_to(Pixels::zero());
                 self.pending_delete = Some(pending);
+                // Escape and Enter answer the confirmation only while the
+                // panel holds the keyboard focus.
+                ctx.focus_self();
                 ctx.notify();
             }
             Ok(None) => {}
@@ -2749,6 +2762,7 @@ impl SshManagerPanel {
             });
         if let Some(pending) = pending {
             self.pending_end = Some(pending);
+            ctx.focus_self();
             ctx.notify();
         }
     }
@@ -5459,15 +5473,10 @@ impl SshManagerPanel {
             .with_max_height(DELETE_CONFIRM_BODY_MAX_HEIGHT)
             .finish();
 
-        let buttons = Flex::row()
-            .with_main_axis_alignment(MainAxisAlignment::End)
-            .with_child(ChildView::new(&self.delete_confirm_cancel_btn).finish())
-            .with_child(
-                Container::new(ChildView::new(&self.delete_confirm_confirm_btn).finish())
-                    .with_margin_left(8.0)
-                    .finish(),
-            )
-            .finish();
+        let buttons = modal_frame::modal_footer(
+            ChildView::new(&self.delete_confirm_cancel_btn).finish(),
+            ChildView::new(&self.delete_confirm_confirm_btn).finish(),
+        );
         let content = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Min)
@@ -5527,15 +5536,10 @@ impl SshManagerPanel {
                 .finish(),
             );
         }
-        let buttons = Flex::row()
-            .with_main_axis_alignment(MainAxisAlignment::End)
-            .with_child(ChildView::new(&self.end_confirm_cancel_btn).finish())
-            .with_child(
-                Container::new(ChildView::new(&self.end_confirm_confirm_btn).finish())
-                    .with_margin_left(8.0)
-                    .finish(),
-            )
-            .finish();
+        let buttons = modal_frame::modal_footer(
+            ChildView::new(&self.end_confirm_cancel_btn).finish(),
+            ChildView::new(&self.end_confirm_confirm_btn).finish(),
+        );
         let content = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Min)
@@ -5781,6 +5785,11 @@ impl View for SshManagerPanel {
         }
         if self.keyboard_focused && self.context_menu_position.is_some() {
             context.set.insert("SshManagerPanelContextMenu");
+        }
+        if self.pending_delete.is_some() {
+            context.set.insert("SshManagerDeleteConfirm");
+        } else if self.pending_end.is_some() {
+            context.set.insert("SshManagerEndSessionConfirm");
         }
         context
     }
