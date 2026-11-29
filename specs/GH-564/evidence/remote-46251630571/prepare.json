@@ -1,0 +1,10 @@
+{
+  "exclusive_target": true,
+  "run_id": "46251630571",
+  "app_version": "v1.3.2",
+  "archive_sha256": "2e707adcb7744e49d8ca202b6743fe1ecd4120e963c2564a787df88e2fe1e944",
+  "daemon_sha256": "bdd85adaa4dfc77496264b7441dc7b108003513f8aa965b29fe948f1ec706909",
+  "daemon_verified": true,
+  "acceptance": "pending-native-interaction",
+  "auth": "API test profiles; subscriptions excluded"
+}
