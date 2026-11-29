@@ -29616,6 +29616,9 @@ impl Workspace {
         // Zaplex Drive (inherited Warp Drive) is preserved as a sidebar-panel template
         // (enum variant, render arms and modules kept) but is no longer surfaced in the
         // shipped toolbelt. See docs/superpowers/specs/2026-07-01-self-contained-cleanup-plan.md
+        // The toolbelt shows agents, remote and local tools as groups; a stable
+        // sort keeps the order within each group.
+        views.sort_by_key(|view| view.toolbelt_group());
         views
     }
 
