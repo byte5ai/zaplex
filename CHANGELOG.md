@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.4.4] — 2026-11-29
+
+- Einheitliche deutsche Texte: Dialog und Meldungen zum Beenden und Anhalten von Agenten, rund 20 Meldungen in Remote-, Review- und Bearbeitungsabläufen, die Beschriftungen der Eingabeleiste und der Titelleisten-Konfiguration sind übersetzt; durchgehend „dich“, „Agenten“ und „Workflows“ (#813).
+
 ## [1.4.3] — 2026-11-29
 
 - Farben mit eindeutiger Bedeutung: Der Agent-Modus in der Eingabe ist magenta statt amber, Transfer-Warnungen nutzen nicht mehr die Wartefarbe, ein Tastenkonflikt wird rot statt amber umrandet, die Claude-Markierung ist lehmfarben statt rot neben dem 85-%-Balken, und „Strg-C erneut zum Beenden“ ist neutral statt rot (#810).

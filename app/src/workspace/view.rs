@@ -3485,7 +3485,7 @@ impl Workspace {
                     log::warn!("Failed to remove tab config file: {e:?}");
                     self.toast_stack.update(ctx, |toast_stack, ctx| {
                         toast_stack.add_ephemeral_toast(
-                            DismissibleToast::error(format!("Failed to remove tab config: {e}")),
+                            DismissibleToast::error(crate::t!("toast-tab-config-remove-failed", error = e.to_string())),
                             ctx,
                         );
                     });
@@ -5816,7 +5816,7 @@ impl Workspace {
     fn show_local_conversation_not_found_toast(&mut self, ctx: &mut ViewContext<Self>) {
         self.toast_stack.update(ctx, |view, ctx| {
             let new_toast = DismissibleToast::error(
-                "Conversation is not available in local Zaplex history.".to_string(),
+                crate::t!("toast-conversation-not-in-history"),
             );
             view.add_ephemeral_toast(new_toast, ctx);
         });
@@ -6226,9 +6226,9 @@ impl Workspace {
         let Some(node_id) = node_id else {
             self.toast_stack.update(ctx, |toast_stack, ctx| {
                 toast_stack.add_ephemeral_toast(
-                    DismissibleToast::default(format!(
-                        "That agent runs on {host}, which isn't connected right now — open \
-                         that host first, then try again."
+                    DismissibleToast::default(crate::t!(
+                        "toast-agent-host-not-connected",
+                        host = host.to_string()
                     )),
                     ctx,
                 );
@@ -6259,9 +6259,9 @@ impl Workspace {
         {
             self.toast_stack.update(ctx, |toast_stack, ctx| {
                 toast_stack.add_ephemeral_toast(
-                    DismissibleToast::error(format!(
-                        "Can't route this session on {host}: its daemon account identity is stale \
-                         or unavailable. Refresh the Cockpit and try again."
+                    DismissibleToast::error(crate::t!(
+                        "toast-route-daemon-identity-stale",
+                        host = host.to_string()
                     )),
                     ctx,
                 );
@@ -6276,8 +6276,9 @@ impl Workspace {
             let Some(legacy_command) = legacy_command else {
                 self.toast_stack.update(ctx, |toast_stack, ctx| {
                     toast_stack.add_ephemeral_toast(
-                        DismissibleToast::error(format!(
-                            "Can't route this session on {host}: its account identity is missing."
+                        DismissibleToast::error(crate::t!(
+                            "toast-route-account-identity-missing",
+                            host = host.to_string()
                         )),
                         ctx,
                     );
@@ -6351,9 +6352,9 @@ impl Workspace {
     fn remote_agent_action_unavailable_toast(&mut self, host: &str, ctx: &mut ViewContext<Self>) {
         self.toast_stack.update(ctx, |toast_stack, ctx| {
             toast_stack.add_ephemeral_toast(
-                DismissibleToast::default(format!(
-                    "That agent runs on {host} — remote agent actions aren't available on \
-                     this platform."
+                DismissibleToast::default(crate::t!(
+                    "toast-remote-agent-actions-unsupported",
+                    host = host.to_string()
                 )),
                 ctx,
             );
@@ -7135,8 +7136,10 @@ impl Workspace {
                     let command = command.to_string();
                     self.toast_stack.update(ctx, |toast_stack, ctx| {
                         toast_stack.add_ephemeral_toast(
-                            DismissibleToast::default(format!(
-                                "Resumed on {host} — send {command} in the new tab to run it."
+                            DismissibleToast::default(crate::t!(
+                                "toast-resumed-send-command",
+                                host = host.to_string(),
+                                command = command.to_string()
                             )),
                             ctx,
                         );
@@ -8003,7 +8006,10 @@ impl Workspace {
                     Err(error) => {
                         me.toast_stack.update(ctx, |toast_stack, ctx| {
                             toast_stack.add_ephemeral_toast(
-                                DismissibleToast::error(format!("Could not open review: {error}")),
+                                DismissibleToast::error(crate::t!(
+                                    "toast-review-open-failed",
+                                    error = error.to_string()
+                                )),
                                 ctx,
                             );
                         });
@@ -8028,8 +8034,9 @@ impl Workspace {
                         Err(error) => {
                             me.toast_stack.update(ctx, |toast_stack, ctx| {
                                 toast_stack.add_ephemeral_toast(
-                                    DismissibleToast::error(format!(
-                                        "Could not open review: {error}"
+                                    DismissibleToast::error(crate::t!(
+                                        "toast-review-open-failed",
+                                        error = error.to_string()
                                     )),
                                     ctx,
                                 );
@@ -8049,7 +8056,10 @@ impl Workspace {
                     Err(error) => {
                         me.toast_stack.update(ctx, |toast_stack, ctx| {
                             toast_stack.add_ephemeral_toast(
-                                DismissibleToast::error(format!("Could not open review: {error}")),
+                                DismissibleToast::error(crate::t!(
+                                    "toast-review-open-failed",
+                                    error = error.to_string()
+                                )),
                                 ctx,
                             );
                         });
@@ -11090,8 +11100,10 @@ impl Workspace {
             Err(error) => {
                 self.toast_stack.update(ctx, |view, ctx| {
                     view.add_ephemeral_toast(
-                        DismissibleToast::error(format!(
-                            "Couldn't prepare a local copy of {display_name}: {error}"
+                        DismissibleToast::error(crate::t!(
+                            "toast-remote-edit-prepare-failed",
+                            file = display_name.to_string(),
+                            error = error.to_string()
                         )),
                         ctx,
                     );
@@ -11135,9 +11147,10 @@ impl Workspace {
                         );
                         me.toast_stack.update(ctx, |view, ctx| {
                             view.add_ephemeral_toast(
-                                DismissibleToast::success(format!(
-                                    "Editing {display_name} from {node_label} — each save uploads \
-                                     it back over SFTP."
+                                DismissibleToast::success(crate::t!(
+                                    "toast-remote-edit-started",
+                                    file = display_name.to_string(),
+                                    host = node_label.to_string()
                                 )),
                                 ctx,
                             );
@@ -11146,8 +11159,11 @@ impl Workspace {
                     Ok(Err(error)) => {
                         me.toast_stack.update(ctx, |view, ctx| {
                             view.add_persistent_toast(
-                                DismissibleToast::error(format!(
-                                    "Couldn't download {display_name} from {node_label}: {error}"
+                                DismissibleToast::error(crate::t!(
+                                    "toast-remote-edit-download-failed",
+                                    file = display_name.to_string(),
+                                    host = node_label.to_string(),
+                                    error = error.to_string()
                                 )),
                                 ctx,
                             );
@@ -11156,8 +11172,11 @@ impl Workspace {
                     Err(join_error) => {
                         me.toast_stack.update(ctx, |view, ctx| {
                             view.add_persistent_toast(
-                                DismissibleToast::error(format!(
-                                    "Couldn't download {display_name} from {node_label}: {join_error}"
+                                DismissibleToast::error(crate::t!(
+                                    "toast-remote-edit-download-failed",
+                                    file = display_name.to_string(),
+                                    host = node_label.to_string(),
+                                    error = join_error.to_string()
                                 )),
                                 ctx,
                             );
@@ -11214,8 +11233,10 @@ impl Workspace {
                     None => {
                         me.toast_stack.update(ctx, |view, ctx| {
                             view.add_ephemeral_toast(
-                                DismissibleToast::success(format!(
-                                    "Saved {display_name} to {node_label}."
+                                DismissibleToast::success(crate::t!(
+                                    "toast-remote-edit-saved",
+                                    file = display_name.to_string(),
+                                    host = node_label.to_string()
                                 )),
                                 ctx,
                             );
@@ -11227,10 +11248,12 @@ impl Workspace {
                         // have the change. The working copy keeps the edits.
                         me.toast_stack.update(ctx, |view, ctx| {
                             view.add_persistent_toast(
-                                DismissibleToast::error(format!(
-                                    "Couldn't save {display_name} to {node_label}: {error}. \
-                                     Your changes are kept at {}; retry with another save.",
-                                    working_copy.display()
+                                DismissibleToast::error(crate::t!(
+                                    "toast-remote-edit-save-failed",
+                                    file = display_name.to_string(),
+                                    host = node_label.to_string(),
+                                    error = error.to_string(),
+                                    path = working_copy.display().to_string()
                                 )),
                                 ctx,
                             );
@@ -11635,8 +11658,7 @@ impl Workspace {
             self.toast_stack.update(ctx, |view, ctx| {
                 view.add_ephemeral_toast(
                     DismissibleToast::error(
-                        "Remote AI-account routing requires a persistent host with headless key authentication."
-                            .to_string(),
+                        crate::t!("toast-account-routing-needs-persistent-headless-host"),
                     ),
                     ctx,
                 );
@@ -11689,9 +11711,9 @@ impl Workspace {
     ) -> bool {
         self.toast_stack.update(ctx, |view, ctx| {
             view.add_ephemeral_toast(
-                DismissibleToast::error(
-                    "Remote AI-account routing requires the native daemon transport.",
-                ),
+                DismissibleToast::error(crate::t!(
+                    "toast-account-routing-needs-native-daemon"
+                )),
                 ctx,
             );
         });
@@ -11822,8 +11844,9 @@ impl Workspace {
                 log::warn!("SSH auth resolution failed before connect: {error}");
                 self.toast_stack.update(ctx, |view, ctx| {
                     view.add_ephemeral_toast(
-                        DismissibleToast::error(format!(
-                            "Failed to resolve the SSH credential: {error}"
+                        DismissibleToast::error(crate::t!(
+                            "toast-ssh-credential-resolve-failed",
+                            error = error.to_string()
                         )),
                         ctx,
                     );
@@ -12352,8 +12375,7 @@ impl Workspace {
             self.toast_stack.update(ctx, |view, ctx| {
                 view.add_ephemeral_toast(
                     DismissibleToast::error(
-                        "Remote AI-account routing requires a connected persistent host session."
-                            .to_string(),
+                        crate::t!("toast-account-routing-needs-connected-host"),
                     ),
                     ctx,
                 );
@@ -12389,8 +12411,9 @@ impl Workspace {
                 Err(error) => {
                     self.toast_stack.update(ctx, |view, ctx| {
                         view.add_ephemeral_toast(
-                            DismissibleToast::error(format!(
-                                "Failed to prepare secure SSH key authentication: {error}"
+                            DismissibleToast::error(crate::t!(
+                                "toast-ssh-key-auth-prepare-failed",
+                                error = error.to_string()
                             )),
                             ctx,
                         );
@@ -12724,8 +12747,7 @@ impl Workspace {
                 self.toast_stack.update(ctx, |view, ctx| {
                     view.add_ephemeral_toast(
                         DismissibleToast::error(
-                            "Enable persistent sessions for this host before routing an AI account."
-                                .to_string(),
+                            crate::t!("toast-account-routing-enable-persistent-sessions"),
                         ),
                         ctx,
                     );
@@ -12747,8 +12769,7 @@ impl Workspace {
                 self.toast_stack.update(ctx, |view, ctx| {
                     view.add_ephemeral_toast(
                         DismissibleToast::error(
-                            "Remote AI-account routing requires headless key authentication."
-                                .to_string(),
+                            crate::t!("toast-account-routing-needs-headless-key-auth"),
                         ),
                         ctx,
                     );
@@ -18801,7 +18822,7 @@ impl Workspace {
         if !zaplex_cockpit::pid_signalable(pid) || expected_fingerprint.is_none() {
             self.toast_stack.update(ctx, |toast_stack, ctx| {
                 toast_stack.add_ephemeral_toast(
-                    DismissibleToast::error(zaplex_cockpit::unsignalable_toast(&agent_label)),
+                    DismissibleToast::error(super::agent_guardrail_dialog::unsignalable_toast(&agent_label)),
                     ctx,
                 );
             });
@@ -18878,17 +18899,17 @@ impl Workspace {
             move |me, outcome, ctx| {
                 let (message, is_error) = match outcome {
                     GuardrailSendOutcome::Sent => {
-                        (zaplex_cockpit::sent_toast(&agent_label, signal), false)
+                        (super::agent_guardrail_dialog::sent_toast(&agent_label, signal), false)
                     }
                     GuardrailSendOutcome::Failed(e) => {
-                        (zaplex_cockpit::failed_toast(&agent_label, signal, &e), true)
+                        (super::agent_guardrail_dialog::failed_toast(&agent_label, signal, &e), true)
                     }
                     GuardrailSendOutcome::NoRemoteConnection(host) => (
-                        zaplex_cockpit::no_remote_connection_toast(&agent_label, &host),
+                        super::agent_guardrail_dialog::no_remote_connection_toast(&agent_label, &host),
                         true,
                     ),
                     GuardrailSendOutcome::RemoteUnsupported(host) => (
-                        zaplex_cockpit::remote_unsupported_toast(&agent_label, &host),
+                        super::agent_guardrail_dialog::remote_unsupported_toast(&agent_label, &host),
                         true,
                     ),
                 };
@@ -18947,7 +18968,7 @@ impl Workspace {
         if targets.is_empty() {
             self.toast_stack.update(ctx, |toast_stack, ctx| {
                 toast_stack.add_ephemeral_toast(
-                    DismissibleToast::default("No live agents to stop.".to_string()),
+                    DismissibleToast::default(crate::t!("toast-no-live-agents-to-stop")),
                     ctx,
                 );
             });
@@ -19007,7 +19028,7 @@ impl Workspace {
             },
             move |me, (sent, failed), ctx| {
                 me.toast_stack.update(ctx, |toast_stack, ctx| {
-                    let message = zaplex_cockpit::stop_all_summary_toast(sent, failed);
+                    let message = super::agent_guardrail_dialog::stop_all_summary_toast(sent, failed);
                     let toast = if failed == 0 {
                         DismissibleToast::default(message)
                     } else {
@@ -21195,7 +21216,7 @@ impl Workspace {
         };
 
         WorkspaceToastStack::handle(ctx).update(ctx, |toast_stack, ctx| {
-            let toast = DismissibleToast::default(format!("Forked \"{title}\""));
+            let toast = DismissibleToast::default(crate::t!("toast-conversation-forked", title = title.to_string()));
             toast_stack.add_ephemeral_toast(toast, window_id, ctx);
         });
     }
@@ -24069,7 +24090,7 @@ impl Workspace {
                                     self.toast_stack.update(ctx, |view, ctx| {
                                         view.add_ephemeral_toast(
                                             DismissibleToast::error(
-                                                "This workflow is no longer available.".to_string(),
+                                                crate::t!("toast-workflow-unavailable"),
                                             ),
                                             ctx,
                                         );
@@ -24332,10 +24353,7 @@ impl Workspace {
                                 let new_toast = if let Some(workflow) = cloned_workflow {
                                     DismissibleToast::error(message)
                                         .with_link(
-                                            ToastLink::new(
-                                                "Check out the latest version and try again."
-                                                    .to_string(),
-                                            )
+                                            ToastLink::new(crate::t!("toast-object-outdated-reload-link"))
                                             .with_onclick_action(
                                                 WorkspaceAction::HandleConflictingWorkflow(
                                                     workflow.id,
@@ -24346,10 +24364,7 @@ impl Workspace {
                                 } else if let Some(env_var_collection) = cloned_env_var_collection {
                                     DismissibleToast::error(message)
                                         .with_link(
-                                            ToastLink::new(
-                                                "Check out the latest version and try again."
-                                                    .to_string(),
-                                            )
+                                            ToastLink::new(crate::t!("toast-object-outdated-reload-link"))
                                             .with_onclick_action(
                                                 WorkspaceAction::HandleConflictingEnvVarCollection(
                                                     env_var_collection.id,
@@ -30382,7 +30397,7 @@ impl TypedActionView for Workspace {
                 if count == 0 {
                     self.toast_stack.update(ctx, |toast_stack, ctx| {
                         toast_stack.add_ephemeral_toast(
-                            DismissibleToast::default("No live agents to stop.".to_string()),
+                            DismissibleToast::default(crate::t!("toast-no-live-agents-to-stop")),
                             ctx,
                         );
                     });

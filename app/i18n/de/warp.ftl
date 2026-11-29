@@ -19,8 +19,8 @@ workspace-new-session-terminal = Terminal
 workspace-left-panel-cockpit = KI-Sessions
 workspace-left-panel-cockpit-accounts = KI-Konten
 workspace-left-panel-cockpit-waiting = { $count ->
-    [one] KI-Sessions: { $count } Agent wartet auf Dich
-   *[other] KI-Sessions: { $count } Agents warten auf Dich
+    [one] KI-Sessions: { $count } Agent wartet auf dich
+   *[other] KI-Sessions: { $count } Agenten warten auf dich
 }
 workspace-left-panel-cockpit-empty = Keine Claude- oder Codex-Konten gefunden.
 cockpit-loading = Konten werden geladen…
@@ -38,14 +38,14 @@ cockpit-attention-inbox-title = Offene Punkte
 cockpit-attention-inbox-count = { $count ->
     [0] Nichts wartet auf dich
     [one] { $count } Agent wartet auf dich
-   *[other] { $count } Agents warten auf dich
+   *[other] { $count } Agenten warten auf dich
 }
 cockpit-attention-inbox-empty = Alles erledigt — nichts wartet auf dich.
 cockpit-attention-pulse-tooltip = { $count ->
-    [one] { $count } Agent wartet auf Dich – Klick öffnet ihn
-   *[other] { $count } Agents warten auf Dich – Klick öffnet den nächsten
+    [one] { $count } Agent wartet auf dich – Klick öffnet ihn
+   *[other] { $count } Agenten warten auf dich – Klick öffnet den nächsten
 }
-cockpit-attention-nothing-waiting = Gerade wartet nichts auf Dich.
+cockpit-attention-nothing-waiting = Gerade wartet nichts auf dich.
 cockpit-conductor-title = Hosts
 # Zonen-Header der Sidebar (spec v3 §S1) — Label wird großgeschrieben gerendert
 cockpit-zone-connections = Verbindungen
@@ -839,7 +839,7 @@ cockpit-task-peek-host = Host: { $value }
 cockpit-task-peek-directory = Ordner: { $value }
 cockpit-task-peek-activity = Letzte Aktivität: { $value }
 cockpit-task-peek-no-plan = Kein strukturierter Aufgabenplan
-cockpit-task-peek-state-waiting = Wartet auf Dich
+cockpit-task-peek-state-waiting = Wartet auf dich
 cockpit-task-peek-state-working = Arbeitet
 cockpit-task-peek-state-idle = Inaktiv
 cockpit-tree-managed-agent = Verwalteter Agent – Details in der Kontoansicht
@@ -1002,7 +1002,7 @@ cockpit-spawn-card-model-cli-incompatible = { $agent } auf { $host } ist inkompa
 cockpit-spawn-card-model-discovery-failed = Modellerkennung für { $agent } auf { $host } fehlgeschlagen: { $detail }
 cockpit-spawn-card-model-host-unavailable = { $host } ist offline oder nicht erreichbar. Erneut verbinden, um Modelle zu ermitteln.
 cockpit-spawn-card-model-host-update = Diesen Host aktualisieren und neu verbinden, um Modelle für das ausgewählte Konto zu ermitteln
-cockpit-spawn-card-model-native-required = Die Modellerkennung für Subscription-Agents benötigt die native App
+cockpit-spawn-card-model-native-required = Die Modellerkennung für Subscription-Agenten benötigt die native App
 cockpit-spawn-card-remote-dir-invalid-utf8 = Das ausgewählte Remote-Verzeichnis ist kein gültiges UTF-8
 cockpit-spawn-card-requested-host-unavailable = Der angeforderte Host ist nicht verfügbar. Einen Host ausdrücklich wählen.
 cockpit-spawn-card-use-directory = Verzeichnis verwenden
@@ -2062,7 +2062,7 @@ settings-features-category-text-editing = Textbearbeitung
 settings-features-category-terminal-input = Terminaleingabe
 settings-features-category-terminal = Terminal
 settings-features-category-notifications = Benachrichtigungen
-settings-features-category-workflows = Arbeitsabläufe
+settings-features-category-workflows = Workflows
 settings-features-category-system = System
 settings-features-open-links-in-desktop = Links in der Desktop-App öffnen
 settings-features-open-links-in-desktop-tooltip = Links nach Möglichkeit automatisch in der Desktop-App öffnen.
@@ -2103,7 +2103,7 @@ settings-features-use-audible-bell = Akustisches Signal verwenden
 settings-features-double-click-smart-selection = Intelligente Auswahl per Doppelklick
 settings-features-show-help-block-in-new-sessions = Hilfeblock in neuen Sessions anzeigen
 settings-features-copy-on-select = Beim Auswählen kopieren
-settings-features-show-global-workflows-in-command-search = Globale Arbeitsabläufe in der Befehlssuche anzeigen (Strg-R)
+settings-features-show-global-workflows-in-command-search = Globale Workflows in der Befehlssuche anzeigen (Strg-R)
 settings-features-linux-selection-clipboard = Primäre Linux-Zwischenablage unterstützen
 settings-features-prefer-low-power-gpu = Neue Fenster bevorzugt mit integrierter GPU rendern (energiesparend)
 settings-features-use-wayland = Wayland für die Fensterverwaltung verwenden
@@ -2651,7 +2651,7 @@ keybinding-desc-input-toggle-classic-completions = (Experimentell) Klassischen V
 keybinding-desc-input-command-search = Befehlssuche
 keybinding-desc-input-history-search = Verlaufssuche
 keybinding-desc-input-open-completions-menu = Vervollständigungsmenü öffnen
-keybinding-desc-input-workflows = Arbeitsabläufe
+keybinding-desc-input-workflows = Workflows
 keybinding-desc-input-open-ai-command-suggestions = KI-Befehlsvorschläge öffnen
 keybinding-desc-input-new-agent-conversation = Neue Agentenunterhaltung
 keybinding-desc-input-trigger-auto-detection = Automatische Erkennung auslösen
@@ -4238,9 +4238,9 @@ terminal-daemon-open-ack-unknown-upgrade-required = Der Host konnte nicht sicher
 terminal-daemon-managed-open-unconfirmed = Das Ergebnis des Remote-Öffnens konnte nicht sicher bestätigt werden.
 terminal-daemon-managed-launch-failed = Der verwaltete Agent konnte nicht sicher gestartet werden.
 terminal-daemon-managed-account-route-unsupported = Dieser Host unterstützt keine verifizierte Remote-Kontoroute. Aktualisiere ihn und stelle die Verbindung erneut her.
-terminal-daemon-managed-host-unsupported = Dieser Host unterstützt keine verifizierten verwalteten Agents. Aktualisiere ihn und stelle die Verbindung erneut her.
+terminal-daemon-managed-host-unsupported = Dieser Host unterstützt keine verifizierten verwalteten Agenten. Aktualisiere ihn und stelle die Verbindung erneut her.
 terminal-daemon-managed-route-incomplete = Wähle ein eindeutiges Remote-Konto und Projekt aus, bevor du einen verwalteten Agent startest.
-terminal-daemon-managed-open-rejected = Der Host hat den Start des verwalteten Agents abgelehnt.
+terminal-daemon-managed-open-rejected = Der Host hat den Start des verwalteten Agenten abgelehnt.
 terminal-daemon-managed-connection-failed = Die Verbindung für den verwalteten Agent konnte nicht hergestellt werden.
 terminal-daemon-managed-claim-conflict = Dieser verwaltete Agent ist bereits in einem anderen Pane geöffnet.
 terminal-daemon-managed-claim-unavailable = Die Remote-Session konnte nicht sicher beansprucht werden. Versuche es erneut über die ursprüngliche Host-Aktion.
@@ -4272,7 +4272,7 @@ terminal-daemon-startup-command-rejected = Der angeforderte Startbefehl wurde ni
 terminal-daemon-startup-ack-invalid = Der Host hat eine ungültige Startbestätigung zurückgegeben; der angeforderte Befehl bleibt ausstehend.
 terminal-remote-session-label = Remote-Session
 workspace-managed-launch-provider-defaults-required = Verwaltete Starts verwenden die Remote-Kontoroute und die Standardwerte des Anbieters.
-workspace-managed-launch-remote-host-required = Verwaltete Agents sind nur auf einem verbundenen Remote-Host verfügbar.
+workspace-managed-launch-remote-host-required = Verwaltete Agenten sind nur auf einem verbundenen Remote-Host verfügbar.
 workspace-managed-launch-project-required = Wähle ein absolutes Projektverzeichnis für diesen Host aus.
 workspace-managed-launch-account-required = Wähle ein auf diesem Host gefundenes Konto aus, bevor du einen verwalteten Agent startest.
 workspace-managed-launch-provider-unsupported = Dieser Anbieter hat keinen verwalteten Einstiegspunkt.
@@ -4283,10 +4283,10 @@ workspace-managed-launch-host-not-found = Der Host „{ $host }“ ist nicht meh
 workspace-managed-launch-daemon-route-failed = Die verwaltete Daemon-Route konnte nicht geöffnet werden.
 workspace-managed-launch-identity-changed = Die Identität des verwalteten Starts hat sich vor der Bestätigung geändert.
 workspace-managed-launch-tracking-failed = Der verwaltete Start konnte nicht sicher nachverfolgt werden.
-workspace-managed-launch-host-unsupported = Verwaltete Agents benötigen einen verbundenen, aktuellen persistenten Host.
+workspace-managed-launch-host-unsupported = Verwaltete Agenten benötigen einen verbundenen, aktuellen persistenten Host.
 workspace-managed-launch-credential-resolution-failed = Die SSH-Anmeldedaten konnten nicht aufgelöst werden: { $detail }
-workspace-managed-launch-headless-auth-required = Verwaltete Agents erfordern eine unbeaufsichtigte Schlüsselauthentifizierung.
-workspace-managed-launch-native-required = Verwaltete Agents erfordern den nativen Daemon-Transport.
+workspace-managed-launch-headless-auth-required = Verwaltete Agenten erfordern eine unbeaufsichtigte Schlüsselauthentifizierung.
+workspace-managed-launch-native-required = Verwaltete Agenten erfordern den nativen Daemon-Transport.
 workspace-managed-launch-ack-mismatch = Die Bestätigung des verwalteten Starts stimmt nicht mit { $launch_id } überein.
 workspace-remote-account-preflight-failed = Die Remote-Kontositzung auf { $host } konnte nicht gestartet werden: { $detail }
 workspace-managed-launch-preflight-failed = Der verwaltete Agent auf { $host } konnte nicht gestartet werden: { $detail }
@@ -4323,3 +4323,71 @@ workspace-left-panel-ssh-manager-connect-sessions = Verbindung einrichten
 workspace-agent-terminal-unavailable = Der Agent konnte in diesem Terminal nicht gestartet werden. Öffne ein neues Terminal und versuche es erneut.
 workspace-agent-remote-route-unavailable = Die Verbindung zum ausgewählten Agent-Konto konnte nicht geöffnet werden. Verbinde den Host erneut und wiederhole den Start.
 navigation-button-recommended = Empfohlen
+
+# Agent guardrails (kill / stop all)
+guardrail-kill-title = „{ $agent }“ beenden?
+guardrail-kill-body = Der Prozess endet sofort. Ungespeicherte Arbeit im aktuellen Schritt des Agenten geht verloren.
+guardrail-kill-body-in-project = Der Prozess in { $project } endet sofort. Ungespeicherte Arbeit im aktuellen Schritt des Agenten geht verloren.
+guardrail-kill-confirm = Agent beenden
+guardrail-stop-all-title = { $count ->
+    [one] { $count } Agenten anhalten?
+   *[other] Alle { $count } Agenten anhalten?
+}
+guardrail-stop-all-body = Jeder laufende Agent erhält eine Unterbrechung (Strg-C), wie beim Anhalten einer einzelnen Zeile.
+guardrail-stop-all-confirm = Alle anhalten
+guardrail-toast-unsignalable = „{ $agent }“ hat keinen bestätigten laufenden Prozess (schon beendet?), es gibt nichts anzuhalten.
+guardrail-toast-interrupt-sent = „{ $agent }“ unterbrochen.
+guardrail-toast-killed = „{ $agent }“ beendet.
+guardrail-toast-interrupt-failed = „{ $agent }“ konnte nicht unterbrochen werden: { $error }
+guardrail-toast-kill-failed = „{ $agent }“ konnte nicht beendet werden: { $error }
+guardrail-toast-no-remote-connection = „{ $agent }“ läuft auf { $host }, das gerade nicht verbunden ist. Öffne einen Tab auf diesem Host und versuche es erneut.
+guardrail-toast-remote-unsupported = „{ $agent }“ läuft auf { $host }, dessen Daemon für diese Aktion zu alt ist. Aktualisiere dort den Zaplex-Daemon und versuche es erneut.
+guardrail-toast-stop-all-done = { $count ->
+    [one] { $count } Agent angehalten.
+   *[other] { $count } Agenten angehalten.
+}
+guardrail-toast-stop-all-partial = { $count ->
+    [one] { $count } Agent angehalten, { $failed } nicht erreichbar.
+   *[other] { $count } Agenten angehalten, { $failed } nicht erreichbar.
+}
+
+# Input bar and header toolbar labels
+terminal-input-attach-context = Kontext anhängen
+terminal-input-mode-terminal = Terminal
+terminal-input-mode-agent = Agent-Modus
+terminal-input-autodetect-auto = Auto
+terminal-input-autodetect-agent = Agent
+terminal-input-autodetect-shell = Shell
+terminal-input-mode-shortcut-or = { $shortcut } oder { $alternative }
+terminal-input-new-conversation-blocked-by-command = Eine neue Unterhaltung kann nicht starten, solange ein Terminalbefehl läuft.
+header-toolbar-item-tabs-panel = Tab-Leiste
+header-toolbar-item-tools-panel = Werkzeugleiste
+header-toolbar-item-agent-management = Agentenverwaltung
+header-toolbar-item-code-review = Code-Review
+header-toolbar-item-notifications = Benachrichtigungen
+
+# Workspace toasts
+toast-tab-config-remove-failed = Die Tab-Konfiguration konnte nicht entfernt werden: { $error }
+toast-conversation-not-in-history = Diese Unterhaltung ist nicht im lokalen Zaplex-Verlauf.
+toast-agent-host-not-connected = Dieser Agent läuft auf { $host }, das gerade nicht verbunden ist. Öffne zuerst diesen Host und versuche es dann erneut.
+toast-route-daemon-identity-stale = Die Session auf { $host } lässt sich nicht zuordnen: Die Konto-Identität des Daemons ist veraltet oder nicht verfügbar. Aktualisiere das Cockpit und versuche es erneut.
+toast-route-account-identity-missing = Die Session auf { $host } lässt sich nicht zuordnen: Die Konto-Identität fehlt.
+toast-remote-agent-actions-unsupported = Dieser Agent läuft auf { $host }. Aktionen für entfernte Agenten sind auf dieser Plattform nicht verfügbar.
+toast-resumed-send-command = Auf { $host } fortgesetzt. Sende { $command } im neuen Tab, um ihn auszuführen.
+toast-review-open-failed = Das Review konnte nicht geöffnet werden: { $error }
+toast-remote-edit-prepare-failed = Für { $file } konnte keine lokale Kopie angelegt werden: { $error }
+toast-remote-edit-started = { $file } von { $host } wird bearbeitet. Jedes Speichern lädt die Datei per SFTP zurück.
+toast-remote-edit-download-failed = { $file } konnte nicht von { $host } geladen werden: { $error }
+toast-remote-edit-saved = { $file } auf { $host } gespeichert.
+toast-remote-edit-save-failed = { $file } konnte nicht auf { $host } gespeichert werden: { $error }. Deine Änderungen liegen unter { $path }; speichere erneut, um es noch einmal zu versuchen.
+toast-account-routing-needs-persistent-headless-host = Die Zuordnung zu einem KI-Konto auf einem entfernten Host braucht einen persistenten Host mit Schlüsselanmeldung ohne Rückfrage.
+toast-account-routing-needs-native-daemon = Die Zuordnung zu einem KI-Konto auf einem entfernten Host braucht den nativen Daemon-Transport.
+toast-account-routing-needs-connected-host = Die Zuordnung zu einem KI-Konto auf einem entfernten Host braucht eine verbundene persistente Host-Session.
+toast-account-routing-enable-persistent-sessions = Aktiviere persistente Sessions für diesen Host, bevor du ein KI-Konto zuordnest.
+toast-account-routing-needs-headless-key-auth = Die Zuordnung zu einem KI-Konto auf einem entfernten Host braucht eine Schlüsselanmeldung ohne Rückfrage.
+toast-ssh-credential-resolve-failed = Die SSH-Zugangsdaten konnten nicht ermittelt werden: { $error }
+toast-ssh-key-auth-prepare-failed = Die sichere SSH-Schlüsselanmeldung konnte nicht vorbereitet werden: { $error }
+toast-no-live-agents-to-stop = Es laufen keine Agenten, die angehalten werden könnten.
+toast-conversation-forked = „{ $title }“ abgezweigt
+toast-workflow-unavailable = Dieser Workflow ist nicht mehr verfügbar.
+toast-object-outdated-reload-link = Lade die neueste Version und versuche es erneut.

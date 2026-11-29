@@ -4667,3 +4667,71 @@ workspace-left-panel-ssh-manager-connect-sessions = Set up connection
 workspace-agent-terminal-unavailable = The agent could not start in this terminal. Open a new terminal and try again.
 workspace-agent-remote-route-unavailable = The selected agent account could not be reached. Reconnect the host and try starting again.
 navigation-button-recommended = Recommended
+
+# Agent guardrails (kill / stop all)
+guardrail-kill-title = End “{ $agent }”?
+guardrail-kill-body = The process ends immediately. Unsaved work in the agent's current step is lost.
+guardrail-kill-body-in-project = The process in { $project } ends immediately. Unsaved work in the agent's current step is lost.
+guardrail-kill-confirm = End agent
+guardrail-stop-all-title = { $count ->
+    [one] Stop { $count } agent?
+   *[other] Stop all { $count } agents?
+}
+guardrail-stop-all-body = Every running agent receives an interrupt (Ctrl-C), the same graceful stop as pausing a single row.
+guardrail-stop-all-confirm = Stop all
+guardrail-toast-unsignalable = “{ $agent }” has no verified running process (already ended?), so there is nothing to stop.
+guardrail-toast-interrupt-sent = Interrupted “{ $agent }”.
+guardrail-toast-killed = Ended “{ $agent }”.
+guardrail-toast-interrupt-failed = Could not interrupt “{ $agent }”: { $error }
+guardrail-toast-kill-failed = Could not end “{ $agent }”: { $error }
+guardrail-toast-no-remote-connection = “{ $agent }” runs on { $host }, which is not connected right now. Open a tab on that host and try again.
+guardrail-toast-remote-unsupported = “{ $agent }” runs on { $host }, whose daemon is too old for this action. Update the Zaplex daemon there and try again.
+guardrail-toast-stop-all-done = { $count ->
+    [one] Stopped { $count } agent.
+   *[other] Stopped { $count } agents.
+}
+guardrail-toast-stop-all-partial = { $count ->
+    [one] Stopped { $count } agent, { $failed } could not be reached.
+   *[other] Stopped { $count } agents, { $failed } could not be reached.
+}
+
+# Input bar and header toolbar labels
+terminal-input-attach-context = Attach context
+terminal-input-mode-terminal = Terminal
+terminal-input-mode-agent = Agent mode
+terminal-input-autodetect-auto = Auto
+terminal-input-autodetect-agent = Agent
+terminal-input-autodetect-shell = Shell
+terminal-input-mode-shortcut-or = { $shortcut } or { $alternative }
+terminal-input-new-conversation-blocked-by-command = A new conversation can't start while a terminal command is running.
+header-toolbar-item-tabs-panel = Tabs panel
+header-toolbar-item-tools-panel = Tools panel
+header-toolbar-item-agent-management = Agent management
+header-toolbar-item-code-review = Code review
+header-toolbar-item-notifications = Notifications
+
+# Workspace toasts
+toast-tab-config-remove-failed = Could not remove the tab config: { $error }
+toast-conversation-not-in-history = This conversation is not in the local Zaplex history.
+toast-agent-host-not-connected = That agent runs on { $host }, which is not connected right now. Open that host first, then try again.
+toast-route-daemon-identity-stale = Can't route this session on { $host }: its daemon account identity is stale or unavailable. Refresh the Cockpit and try again.
+toast-route-account-identity-missing = Can't route this session on { $host }: its account identity is missing.
+toast-remote-agent-actions-unsupported = That agent runs on { $host }. Remote agent actions aren't available on this platform.
+toast-resumed-send-command = Resumed on { $host }. Send { $command } in the new tab to run it.
+toast-review-open-failed = Could not open the review: { $error }
+toast-remote-edit-prepare-failed = Couldn't prepare a local copy of { $file }: { $error }
+toast-remote-edit-started = Editing { $file } from { $host }. Each save uploads it back over SFTP.
+toast-remote-edit-download-failed = Couldn't download { $file } from { $host }: { $error }
+toast-remote-edit-saved = Saved { $file } to { $host }.
+toast-remote-edit-save-failed = Couldn't save { $file } to { $host }: { $error }. Your changes are kept at { $path }; save again to retry.
+toast-account-routing-needs-persistent-headless-host = Remote AI-account routing requires a persistent host with headless key authentication.
+toast-account-routing-needs-native-daemon = Remote AI-account routing requires the native daemon transport.
+toast-account-routing-needs-connected-host = Remote AI-account routing requires a connected persistent host session.
+toast-account-routing-enable-persistent-sessions = Enable persistent sessions for this host before routing an AI account.
+toast-account-routing-needs-headless-key-auth = Remote AI-account routing requires headless key authentication.
+toast-ssh-credential-resolve-failed = Could not resolve the SSH credential: { $error }
+toast-ssh-key-auth-prepare-failed = Could not prepare secure SSH key authentication: { $error }
+toast-no-live-agents-to-stop = No running agents to stop.
+toast-conversation-forked = Forked “{ $title }”
+toast-workflow-unavailable = This workflow is no longer available.
+toast-object-outdated-reload-link = Load the latest version and try again.

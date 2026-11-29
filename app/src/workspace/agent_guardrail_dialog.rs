@@ -3,9 +3,9 @@
 //! (SIGKILL) and the fleet-wide "Stop all" (SIGINT to every live agent).
 //! Modeled on [`super::close_session_confirmation_dialog::CloseSessionConfirmationDialog`]
 //! (same shell, dialog component, blur backdrop); [`AgentGuardrailKind`] carries
-//! whatever the confirm handler needs to dispatch the actual signal, and the
-//! title/body text is built by the pure `zaplex_cockpit::guardrails` message
-//! functions so it stays unit-testable outside GPUI.
+//! whatever the confirm handler needs to dispatch the actual signal. The
+//! dialog and toast copy is localized here (the `zaplex_cockpit` crate stays
+//! language-neutral) by pure functions that are unit-testable outside GPUI.
 
 use pathfinder_geometry::vector::vec2f;
 use warp_core::ui::theme::Fill;
@@ -105,17 +105,15 @@ impl View for AgentGuardrailDialog {
                 agent_label,
                 project_name,
                 ..
-            }) => zaplex_cockpit::kill_confirm_message(agent_label, project_name),
-            Some(AgentGuardrailKind::StopAll { count }) => {
-                zaplex_cockpit::stop_all_confirm_message(*count)
-            }
+            }) => kill_confirm_message(agent_label, project_name),
+            Some(AgentGuardrailKind::StopAll { count }) => stop_all_confirm_message(*count),
             // Never rendered while visible (workspace always sets `kind` before
             // opening), but stays inert rather than panicking if it ever is.
             None => (String::new(), String::new()),
         };
         let confirm_label = match &self.kind {
-            Some(AgentGuardrailKind::KillAgent { .. }) => "Kill",
-            _ => "Stop all",
+            Some(AgentGuardrailKind::KillAgent { .. }) => crate::t!("guardrail-kill-confirm"),
+            _ => crate::t!("guardrail-stop-all-confirm"),
         };
 
         let button_style = UiComponentStyles {
@@ -129,7 +127,7 @@ impl View for AgentGuardrailDialog {
         let confirm_button = appearance
             .ui_builder()
             .button(ButtonVariant::Error, self.confirm_mouse_state.clone())
-            .with_centered_text_label(confirm_label.to_string())
+            .with_centered_text_label(confirm_label)
             .with_style(button_style)
             .build()
             .with_cursor(Cursor::PointingHand)
@@ -141,7 +139,7 @@ impl View for AgentGuardrailDialog {
         let cancel_button = appearance
             .ui_builder()
             .button(ButtonVariant::Basic, self.cancel_mouse_state.clone())
-            .with_centered_text_label("Cancel".to_string())
+            .with_centered_text_label(crate::t!("common-cancel"))
             .with_style(button_style)
             .build()
             .with_cursor(Cursor::PointingHand)
@@ -218,3 +216,104 @@ impl TypedActionView for AgentGuardrailDialog {
         }
     }
 }
+
+/// Title and body of the kill confirmation; the project clause is left out
+/// when the project is unknown.
+pub(crate) fn kill_confirm_message(agent_label: &str, project_name: &str) -> (String, String) {
+    let title = crate::t!("guardrail-kill-title", agent = agent_label.to_string());
+    let project = project_name.trim();
+    let body = if project.is_empty() {
+        crate::t!("guardrail-kill-body")
+    } else {
+        crate::t!(
+            "guardrail-kill-body-in-project",
+            project = project.to_string()
+        )
+    };
+    (title, body)
+}
+
+/// Title and body of the fleet-wide stop-all confirmation for `count` live agents.
+pub(crate) fn stop_all_confirm_message(count: usize) -> (String, String) {
+    (
+        crate::t!("guardrail-stop-all-title", count = (count as i64)),
+        crate::t!("guardrail-stop-all-body"),
+    )
+}
+
+/// Toast for a session whose process cannot be signaled honestly (unknown,
+/// unverified or already gone).
+pub(crate) fn unsignalable_toast(agent_label: &str) -> String {
+    crate::t!(
+        "guardrail-toast-unsignalable",
+        agent = agent_label.to_string()
+    )
+}
+
+/// Toast confirming a sent signal.
+pub(crate) fn sent_toast(agent_label: &str, signal: zaplex_cockpit::GuardrailSignal) -> String {
+    let agent = agent_label.to_string();
+    match signal {
+        zaplex_cockpit::GuardrailSignal::Interrupt => {
+            crate::t!("guardrail-toast-interrupt-sent", agent = agent)
+        }
+        zaplex_cockpit::GuardrailSignal::Kill => crate::t!("guardrail-toast-killed", agent = agent),
+    }
+}
+
+/// Toast for a signal that failed — always shown, never swallowed.
+pub(crate) fn failed_toast(
+    agent_label: &str,
+    signal: zaplex_cockpit::GuardrailSignal,
+    error: &str,
+) -> String {
+    let agent = agent_label.to_string();
+    let error = error.to_string();
+    match signal {
+        zaplex_cockpit::GuardrailSignal::Interrupt => {
+            crate::t!(
+                "guardrail-toast-interrupt-failed",
+                agent = agent,
+                error = error
+            )
+        }
+        zaplex_cockpit::GuardrailSignal::Kill => {
+            crate::t!("guardrail-toast-kill-failed", agent = agent, error = error)
+        }
+    }
+}
+
+/// Toast when the agent's host has no live connection to route the signal through.
+pub(crate) fn no_remote_connection_toast(agent_label: &str, host: &str) -> String {
+    crate::t!(
+        "guardrail-toast-no-remote-connection",
+        agent = agent_label.to_string(),
+        host = host.to_string()
+    )
+}
+
+/// Toast when the host's daemon is too old for remote guardrails.
+pub(crate) fn remote_unsupported_toast(agent_label: &str, host: &str) -> String {
+    crate::t!(
+        "guardrail-toast-remote-unsupported",
+        agent = agent_label.to_string(),
+        host = host.to_string()
+    )
+}
+
+/// Stop-all outcome: always reports how many agents could not be reached.
+pub(crate) fn stop_all_summary_toast(sent: usize, failed: usize) -> String {
+    if failed == 0 {
+        crate::t!("guardrail-toast-stop-all-done", count = (sent as i64))
+    } else {
+        crate::t!(
+            "guardrail-toast-stop-all-partial",
+            count = (sent as i64),
+            failed = (failed as i64)
+        )
+    }
+}
+
+#[cfg(test)]
+#[path = "agent_guardrail_dialog_tests.rs"]
+mod tests;
