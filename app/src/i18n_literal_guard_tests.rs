@@ -64,6 +64,7 @@ const PANEL_ALLOWED: &[&str] = &[
     "left",
     "right",
     "escape",
+    "delete",
     "tmux",
     "byobu",
     "screen",

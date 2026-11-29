@@ -726,6 +726,46 @@ pub fn init(app: &mut AppContext) {
             SshManagerPanelAction::CloseAddPopover,
             id!("SshManagerPanelNavigation"),
         ),
+        FixedBinding::new(
+            "f2",
+            SshManagerPanelAction::EditFocused,
+            id!("SshManagerPanelNavigation"),
+        ),
+        FixedBinding::new(
+            "delete",
+            SshManagerPanelAction::DeleteFocused,
+            id!("SshManagerPanelNavigation"),
+        ),
+        FixedBinding::new(
+            "cmdorctrl-backspace",
+            SshManagerPanelAction::DeleteFocused,
+            id!("SshManagerPanelNavigation"),
+        ),
+        FixedBinding::new(
+            "shift-f10",
+            SshManagerPanelAction::OpenFocusedContextMenu,
+            id!("SshManagerPanelNavigation"),
+        ),
+        FixedBinding::new(
+            "up",
+            SshManagerPanelAction::ContextMenuHighlightPrevious,
+            id!("SshManagerPanelContextMenu"),
+        ),
+        FixedBinding::new(
+            "down",
+            SshManagerPanelAction::ContextMenuHighlightNext,
+            id!("SshManagerPanelContextMenu"),
+        ),
+        FixedBinding::new(
+            "enter",
+            SshManagerPanelAction::ContextMenuActivateHighlighted,
+            id!("SshManagerPanelContextMenu"),
+        ),
+        FixedBinding::new(
+            "escape",
+            SshManagerPanelAction::DismissContextMenu,
+            id!("SshManagerPanelContextMenu"),
+        ),
     ]);
 }
 
@@ -745,6 +785,16 @@ pub enum SshManagerPanelAction {
     CollapseFocused,
     ExpandFocused,
     RefreshFocused,
+    /// F2: rename the focused folder or open the focused server's editor.
+    EditFocused,
+    /// Delete: confirm deleting the focused host or folder, or ending the
+    /// focused session.
+    DeleteFocused,
+    /// Shift-F10: open the focused row's context menu from the keyboard.
+    OpenFocusedContextMenu,
+    ContextMenuHighlightPrevious,
+    ContextMenuHighlightNext,
+    ContextMenuActivateHighlighted,
     /// Toolbar button: always creates a folder at the root level.
     AddRootFolder,
     /// Context menu: the parent is determined by context.
@@ -1140,6 +1190,8 @@ pub struct SshManagerPanel {
     context_menu_position: Option<Vector2F>,
     context_menu_target: Option<String>,
     context_menu_item_states: Vec<MouseStateHandle>,
+    /// Keyboard highlight inside the open context menu.
+    context_menu_highlight: Option<usize>,
     /// A delete awaiting confirmation, including the exact hosts and credentials
     /// affected. The impact is captured before the shared modal is
     /// shown, so the user never confirms an opaque folder-wide deletion.
@@ -1354,6 +1406,7 @@ impl SshManagerPanel {
             end_confirm_close_btn,
             end_confirm_cancel_btn,
             end_confirm_confirm_btn,
+            context_menu_highlight: None,
             context_menu_item_states: (0..MAX_CONTEXT_MENU_ITEMS)
                 .map(|_| MouseStateHandle::default())
                 .collect(),
@@ -3252,13 +3305,90 @@ impl SshManagerPanel {
         }
         self.context_menu_target = target;
         self.context_menu_position = Some(position);
+        self.context_menu_highlight = None;
         ctx.notify();
     }
 
     fn on_dismiss_context_menu(&mut self, ctx: &mut ViewContext<Self>) {
         self.context_menu_position = None;
         self.context_menu_target = None;
+        self.context_menu_highlight = None;
         ctx.notify();
+    }
+
+    fn focused_node_row(&self) -> Option<String> {
+        match self.focused_row.as_ref()? {
+            FocusedRow::Node(id) => Some(id.clone()),
+            FocusedRow::Session(_) => None,
+        }
+    }
+
+    fn on_edit_focused(&mut self, ctx: &mut ViewContext<Self>) {
+        let Some(id) = self.focused_node_row() else {
+            return;
+        };
+        self.selected_id = Some(id);
+        self.on_edit(ctx);
+    }
+
+    fn on_delete_focused(&mut self, ctx: &mut ViewContext<Self>) {
+        match self.focused_row.clone() {
+            Some(FocusedRow::Node(id)) => {
+                self.selected_id = Some(id);
+                self.on_request_delete(ctx);
+            }
+            Some(FocusedRow::Session(key)) => self.on_request_end_session(&key, ctx),
+            None => {}
+        }
+    }
+
+    /// Opens the menu below the focused row, with its first entry
+    /// highlighted. Without a focused host or folder the root menu opens.
+    fn on_open_focused_context_menu(&mut self, ctx: &mut ViewContext<Self>) {
+        let target = match self.focused_row.as_ref() {
+            Some(FocusedRow::Session(_)) => return,
+            Some(FocusedRow::Node(id)) => Some(id.clone()),
+            None => None,
+        };
+        let panel_origin = ctx
+            .element_position_by_id(SSH_PANEL_POSITION_ID)
+            .map(|bounds| bounds.origin())
+            .unwrap_or_default();
+        let position = self
+            .focused_row
+            .as_ref()
+            .and_then(|row| ctx.element_position_by_id(row.position_id()))
+            .map(|row| vec2f(row.min_x() + ITEM_PADDING_HORIZONTAL, row.max_y()) - panel_origin)
+            .unwrap_or_default();
+        self.on_open_context_menu(target, position, ctx);
+        if !self.context_menu_items().is_empty() {
+            self.context_menu_highlight = Some(0);
+        }
+    }
+
+    fn move_context_menu_highlight(&mut self, forward: bool, ctx: &mut ViewContext<Self>) {
+        let len = self.context_menu_items().len();
+        if len == 0 {
+            return;
+        }
+        self.context_menu_highlight = Some(match self.context_menu_highlight {
+            Some(index) if forward => (index + 1).min(len - 1),
+            Some(index) => index.saturating_sub(1),
+            None => 0,
+        });
+        ctx.notify();
+    }
+
+    fn on_activate_context_menu_highlight(&mut self, ctx: &mut ViewContext<Self>) {
+        let Some(action) = self
+            .context_menu_highlight
+            .and_then(|index| self.context_menu_items().into_iter().nth(index))
+            .map(|(_, action)| action)
+        else {
+            return;
+        };
+        self.handle_action(&action, ctx);
+        self.on_dismiss_context_menu(ctx);
     }
 
     fn enter_rename(
@@ -5193,6 +5323,7 @@ impl SshManagerPanel {
             .with_color(theme.main_text_color(theme.surface_2()).into())
             .finish();
             let row_action = action.clone();
+            let is_highlighted = self.context_menu_highlight == Some(i);
             let item = Hoverable::new(state, move |mouse| {
                 let mut c = Container::new(label_el)
                     .with_padding_top(CONTEXT_MENU_ITEM_PADDING_V)
@@ -5200,7 +5331,7 @@ impl SshManagerPanel {
                     .with_padding_left(CONTEXT_MENU_ITEM_PADDING_H)
                     .with_padding_right(CONTEXT_MENU_ITEM_PADDING_H)
                     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(3.0)));
-                if mouse.is_hovered() {
+                if mouse.is_hovered() || is_highlighted {
                     c = c.with_background(internal_colors::fg_overlay_3(theme));
                 }
                 c.finish()
@@ -5578,6 +5709,18 @@ impl TypedActionView for SshManagerPanel {
                 self.on_open_context_menu(target.clone(), *position, ctx)
             }
             SshManagerPanelAction::DismissContextMenu => self.on_dismiss_context_menu(ctx),
+            SshManagerPanelAction::EditFocused => self.on_edit_focused(ctx),
+            SshManagerPanelAction::DeleteFocused => self.on_delete_focused(ctx),
+            SshManagerPanelAction::OpenFocusedContextMenu => self.on_open_focused_context_menu(ctx),
+            SshManagerPanelAction::ContextMenuHighlightPrevious => {
+                self.move_context_menu_highlight(false, ctx)
+            }
+            SshManagerPanelAction::ContextMenuHighlightNext => {
+                self.move_context_menu_highlight(true, ctx)
+            }
+            SshManagerPanelAction::ContextMenuActivateHighlighted => {
+                self.on_activate_context_menu_highlight(ctx)
+            }
             SshManagerPanelAction::MoveNode {
                 node_id,
                 new_parent_id,
@@ -5632,6 +5775,9 @@ impl View for SshManagerPanel {
             && self.context_menu_position.is_none()
         {
             context.set.insert("SshManagerPanelNavigation");
+        }
+        if self.keyboard_focused && self.context_menu_position.is_some() {
+            context.set.insert("SshManagerPanelContextMenu");
         }
         context
     }

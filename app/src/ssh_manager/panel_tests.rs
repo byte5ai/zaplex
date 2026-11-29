@@ -19,6 +19,7 @@ use warpui::units::IntoPixels;
 use warpui::{App, Event, Presenter, Scene, WindowInvalidation};
 
 use crate::cockpit::favorites::FavoritesStore;
+use crate::settings_view::keybindings::KeybindingChangedNotifier;
 use crate::test_util::settings::initialize_settings_for_tests;
 
 #[test]
@@ -942,6 +943,218 @@ fn keyboard_navigation_reaches_both_session_kinds_and_enter_uses_the_exact_sessi
                 1,
                 "stale/error sessions must not remain keyboard targets"
             );
+        });
+    });
+}
+
+fn keyboard_panel_fixture(
+    app: &mut App,
+    nodes: Vec<SshNode>,
+    sessions: Vec<crate::remote_server::session_inventory::RoutedDaemonSession>,
+) -> (
+    warpui::WindowId,
+    warpui::ViewHandle<SshManagerPanel>,
+    Rc<RefCell<Presenter>>,
+) {
+    crate::i18n::init(Some("en"));
+    initialize_settings_for_tests(app);
+    app.add_singleton_model(|_| Appearance::mock());
+    app.add_singleton_model(|_| SshTreeChangedNotifier::new());
+    app.add_singleton_model(FavoritesStore::new_for_test);
+    app.add_singleton_model(RemoteServerManager::new);
+    app.add_singleton_model(|_| KeybindingChangedNotifier::mock());
+    app.update(init);
+    let (window_id, panel) = app.add_window(WindowStyle::NotStealFocus, move |ctx| {
+        let mut panel = SshManagerPanel::new(ctx);
+        let host_id = nodes
+            .iter()
+            .find(|node| node.kind == NodeKind::Server)
+            .map(|node| node.id.clone());
+        panel.set_nodes_for_test(nodes, ctx);
+        if let (Some(host_id), false) = (host_id, sessions.is_empty()) {
+            panel.resilient_hosts.insert(host_id.clone());
+            panel.sessions_expanded.insert(host_id.clone());
+            let generation = panel.begin_session_fetch(&host_id).unwrap();
+            panel.complete_session_fetch(
+                &host_id,
+                generation,
+                Ok(
+                    crate::remote_server::session_inventory::HostSessionInventory {
+                        daemon: SessionList::default(),
+                        sessions,
+                        multiplexers: Default::default(),
+                    },
+                ),
+                ctx,
+            );
+        }
+        ctx.focus_self();
+        panel
+    });
+    (
+        window_id,
+        panel,
+        Rc::new(RefCell::new(Presenter::new(window_id))),
+    )
+}
+
+fn render_keyboard_panel(
+    app: &mut App,
+    window_id: warpui::WindowId,
+    presenter: &Rc<RefCell<Presenter>>,
+) {
+    app.update(|ctx| {
+        presenter.borrow_mut().invalidate(
+            WindowInvalidation {
+                updated: ctx.view_ids_for_window(window_id).into_iter().collect(),
+                ..Default::default()
+            },
+            ctx,
+        );
+        presenter
+            .borrow_mut()
+            .build_scene(vec2f(250.0, 300.0), 1.0, None, ctx);
+    })
+}
+
+fn press_panel_key(
+    app: &mut App,
+    window_id: warpui::WindowId,
+    presenter: &Rc<RefCell<Presenter>>,
+    key: &str,
+) -> bool {
+    let handled = app.update(|ctx| {
+        ctx.simulate_window_event(
+            Event::KeyDown {
+                keystroke: warpui::keymap::Keystroke::parse(key).unwrap(),
+                chars: String::new(),
+                details: warpui::event::KeyEventDetails::default(),
+                is_composing: false,
+            },
+            window_id,
+            presenter.clone(),
+        )
+    });
+    render_keyboard_panel(app, window_id, presenter);
+    handled
+}
+
+#[test]
+fn f2_renames_the_focused_folder_and_shift_f10_opens_a_keyboard_menu() {
+    App::test((), |mut app| async move {
+        let (window_id, panel, presenter) = keyboard_panel_fixture(
+            &mut app,
+            vec![
+                folder("folder-a", None, "Folder A", 0),
+                server("host-b", None, "Host B", 1),
+            ],
+            vec![],
+        );
+        render_keyboard_panel(&mut app, window_id, &presenter);
+        panel.read(&app, |panel, _| {
+            assert_eq!(panel.focused_row, Some(FocusedRow::Node("folder-a".into())));
+        });
+
+        assert!(press_panel_key(&mut app, window_id, &presenter, "f2"));
+        panel.update(&mut app, |panel, ctx| {
+            assert_eq!(
+                panel.rename_state.as_ref().map(|rs| rs.node_id.as_str()),
+                Some("folder-a")
+            );
+            panel.cancel_rename(ctx);
+            ctx.focus_self();
+        });
+        render_keyboard_panel(&mut app, window_id, &presenter);
+
+        assert!(press_panel_key(
+            &mut app,
+            window_id,
+            &presenter,
+            "shift-f10"
+        ));
+        panel.read(&app, |panel, _| {
+            assert_eq!(panel.context_menu_target.as_deref(), Some("folder-a"));
+            assert!(panel.context_menu_position.is_some());
+            assert_eq!(panel.context_menu_highlight, Some(0));
+        });
+        assert!(press_panel_key(&mut app, window_id, &presenter, "up"));
+        panel.read(&app, |panel, _| {
+            assert_eq!(
+                panel.context_menu_highlight,
+                Some(0),
+                "up stops at the first entry"
+            );
+            assert_eq!(
+                panel.focused_row,
+                Some(FocusedRow::Node("folder-a".into())),
+                "arrow keys move inside the open menu, not through the tree"
+            );
+        });
+        assert!(press_panel_key(&mut app, window_id, &presenter, "escape"));
+        panel.read(&app, |panel, _| {
+            assert!(panel.context_menu_position.is_none());
+            assert!(panel.context_menu_highlight.is_none());
+        });
+
+        // Folder menu: New folder, New server, Rename, Delete.
+        assert!(press_panel_key(
+            &mut app,
+            window_id,
+            &presenter,
+            "shift-f10"
+        ));
+        assert!(press_panel_key(&mut app, window_id, &presenter, "down"));
+        assert!(press_panel_key(&mut app, window_id, &presenter, "down"));
+        assert!(press_panel_key(&mut app, window_id, &presenter, "enter"));
+        panel.read(&app, |panel, _| {
+            assert!(panel.context_menu_position.is_none());
+            assert_eq!(
+                panel.rename_state.as_ref().map(|rs| rs.node_id.as_str()),
+                Some("folder-a"),
+                "Enter runs the highlighted menu entry"
+            );
+        });
+    });
+}
+
+#[test]
+fn delete_on_a_focused_session_row_asks_to_end_that_session() {
+    App::test((), |mut app| async move {
+        let session = SessionInfo {
+            session_id: "delete-pty".into(),
+            generation: 3,
+            ..Default::default()
+        };
+        let session_key = session_row_key("delete-host", &session, None);
+        let (window_id, panel, presenter) = keyboard_panel_fixture(
+            &mut app,
+            vec![server("delete-host", None, "Delete host", 0)],
+            vec![
+                crate::remote_server::session_inventory::RoutedDaemonSession {
+                    host_id: Some("daemon-host-id".into()),
+                    daemon_runtime: None,
+                    session,
+                    route: None,
+                },
+            ],
+        );
+        render_keyboard_panel(&mut app, window_id, &presenter);
+        assert!(press_panel_key(&mut app, window_id, &presenter, "down"));
+        panel.read(&app, |panel, _| {
+            assert_eq!(
+                panel.focused_row,
+                Some(FocusedRow::Session(session_key.clone()))
+            );
+            assert!(panel.pending_end.is_none());
+        });
+        assert!(press_panel_key(&mut app, window_id, &presenter, "delete"));
+        panel.read(&app, |panel, _| {
+            let pending = panel
+                .pending_end
+                .as_ref()
+                .expect("Delete asks for confirmation");
+            assert_eq!(pending.pty_session_id, "delete-pty");
+            assert_eq!(pending.pty_generation, 3);
         });
     });
 }
