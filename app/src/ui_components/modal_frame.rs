@@ -26,7 +26,7 @@ use warpui::elements::{
 };
 use warpui::fonts::{Properties, Weight};
 use warpui::keymap::{ContextPredicate, FixedBinding};
-use warpui::{Action, AppContext};
+use warpui::{Action, AppContext, SingletonEntity};
 
 use crate::appearance::Appearance;
 use crate::ui_components::icons::Icon;
@@ -133,6 +133,45 @@ pub fn confirmation_bindings<A: Action + Clone>(
         FixedBinding::new("escape", cancel, context.clone()),
         FixedBinding::new("enter", confirm, context),
     ]
+}
+
+/// Body copy of a confirmation modal: wrapping UI text in the muted tone.
+pub fn modal_body_text(text: impl Into<String>, appearance: &Appearance) -> Box<dyn Element> {
+    let theme = appearance.theme();
+    Text::new(
+        text.into(),
+        appearance.ui_font_family(),
+        appearance.ui_font_body(),
+    )
+    .with_color(theme.sub_text_color(theme.background()).into_solid())
+    .finish()
+}
+
+/// The one confirmation modal: header with the caller's ✕, `body`, then the
+/// [`modal_footer`], on the standard card behind the scrim. It holds no
+/// input, so a backdrop click runs `cancel`.
+pub fn confirmation_modal<A: Action + Clone + 'static>(
+    title: impl Into<String>,
+    body: Box<dyn Element>,
+    close: Box<dyn Element>,
+    footer: Box<dyn Element>,
+    cancel: A,
+    app: &AppContext,
+) -> Box<dyn Element> {
+    let appearance = Appearance::as_ref(app);
+    let content = Flex::column()
+        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+        .with_main_axis_size(MainAxisSize::Min)
+        .with_child(
+            Container::new(modal_header(title, None, close, appearance))
+                .with_margin_bottom(16.)
+                .finish(),
+        )
+        .with_child(body)
+        .with_child(Container::new(footer).with_margin_top(20.).finish())
+        .finish();
+    let card = modal_card(content, MODAL_WIDTH_STANDARD, appearance);
+    modal_overlay(card, Some(cancel), app)
 }
 
 /// The one modal header: `title` (+ optional `subtitle`) resting on the left, a

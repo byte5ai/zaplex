@@ -1,32 +1,32 @@
 //! Guardrails confirmation dialog (cockpit step 7): the single confirm surface
 //! shared by the two destructive guardrail verbs — per-agent "⨯ kill"
 //! (SIGKILL) and the fleet-wide "Stop all" (SIGINT to every live agent).
-//! Modeled on [`super::close_session_confirmation_dialog::CloseSessionConfirmationDialog`]
-//! (same shell, dialog component, blur backdrop); [`AgentGuardrailKind`] carries
+//! Built on the shared confirmation frame ([`modal_frame::confirmation_modal`]);
+//! [`AgentGuardrailKind`] carries
 //! whatever the confirm handler needs to dispatch the actual signal. The
 //! dialog and toast copy is localized here (the `zaplex_cockpit` crate stays
 //! language-neutral) by pure functions that are unit-testable outside GPUI.
 
-use pathfinder_geometry::vector::vec2f;
-use warp_core::ui::theme::Fill;
 use warpui::{
-    elements::{
-        Align, ChildAnchor, Container, MouseStateHandle, OffsetPositioning, ParentAnchor,
-        ParentOffsetBounds, Stack,
-    },
-    fonts::Weight,
-    platform::Cursor,
-    ui_components::{
-        button::ButtonVariant,
-        components::{Coords, UiComponent, UiComponentStyles},
-    },
-    AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext,
+    elements::ChildView, AppContext, Element, Entity, SingletonEntity, TypedActionView, View,
+    ViewContext, ViewHandle,
 };
 
 use crate::{
     appearance::Appearance,
-    ui_components::dialog::{dialog_styles, Dialog},
+    ui_components::modal_frame::{self, ConfirmKind},
+    view_components::action_button::ActionButton,
 };
+
+pub fn init(app: &mut AppContext) {
+    use warpui::keymap::macros::*;
+
+    app.register_fixed_bindings(modal_frame::confirmation_bindings(
+        AgentGuardrailDialogAction::Cancel,
+        AgentGuardrailDialogAction::Confirm,
+        id!(AgentGuardrailDialog::ui_name()),
+    ));
+}
 
 /// What the user is confirming — everything the confirm handler needs to
 /// dispatch the actual signal back to the workspace. Cheap to clone (small,
@@ -62,28 +62,46 @@ pub enum AgentGuardrailKind {
 }
 
 pub struct AgentGuardrailDialog {
-    cancel_mouse_state: MouseStateHandle,
-    confirm_mouse_state: MouseStateHandle,
+    close_button: ViewHandle<ActionButton>,
+    cancel_button: ViewHandle<ActionButton>,
+    confirm_button: ViewHandle<ActionButton>,
     /// `None` if the dialog was never opened.
     kind: Option<AgentGuardrailKind>,
 }
 
-impl Default for AgentGuardrailDialog {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl AgentGuardrailDialog {
-    pub fn new() -> Self {
+    pub fn new(ctx: &mut ViewContext<Self>) -> Self {
+        let close_button = ctx.add_typed_action_view(|_| {
+            modal_frame::close_button(AgentGuardrailDialogAction::Cancel)
+        });
+        let cancel_button = ctx.add_typed_action_view(|_| {
+            modal_frame::cancel_button(
+                crate::t!("common-cancel"),
+                AgentGuardrailDialogAction::Cancel,
+            )
+        });
+        let confirm_button = ctx.add_typed_action_view(|_| {
+            modal_frame::confirm_button(
+                crate::t!("guardrail-stop-all-confirm"),
+                ConfirmKind::Destructive,
+                AgentGuardrailDialogAction::Confirm,
+            )
+        });
         Self {
-            cancel_mouse_state: Default::default(),
-            confirm_mouse_state: Default::default(),
+            close_button,
+            cancel_button,
+            confirm_button,
             kind: None,
         }
     }
 
-    pub fn set_kind(&mut self, kind: AgentGuardrailKind) {
+    pub fn set_kind(&mut self, kind: AgentGuardrailKind, ctx: &mut ViewContext<Self>) {
+        let confirm_label = match &kind {
+            AgentGuardrailKind::KillAgent { .. } => crate::t!("guardrail-kill-confirm"),
+            AgentGuardrailKind::StopAll { .. } => crate::t!("guardrail-stop-all-confirm"),
+        };
+        self.confirm_button
+            .update(ctx, |button, ctx| button.set_label(confirm_label, ctx));
         self.kind = Some(kind);
     }
 }
@@ -95,6 +113,10 @@ impl Entity for AgentGuardrailDialog {
 impl View for AgentGuardrailDialog {
     fn ui_name() -> &'static str {
         "AgentGuardrailDialog"
+    }
+
+    fn on_focus(&mut self, _focus_ctx: &warpui::FocusContext, ctx: &mut ViewContext<Self>) {
+        ctx.focus_self();
     }
 
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
@@ -111,79 +133,17 @@ impl View for AgentGuardrailDialog {
             // opening), but stays inert rather than panicking if it ever is.
             None => (String::new(), String::new()),
         };
-        let confirm_label = match &self.kind {
-            Some(AgentGuardrailKind::KillAgent { .. }) => crate::t!("guardrail-kill-confirm"),
-            _ => crate::t!("guardrail-stop-all-confirm"),
-        };
-
-        let button_style = UiComponentStyles {
-            font_size: Some(14.),
-            font_weight: Some(Weight::Bold),
-            width: Some(160.),
-            height: Some(40.),
-            ..Default::default()
-        };
-
-        let confirm_button = appearance
-            .ui_builder()
-            .button(ButtonVariant::Error, self.confirm_mouse_state.clone())
-            .with_centered_text_label(confirm_label)
-            .with_style(button_style)
-            .build()
-            .with_cursor(Cursor::PointingHand)
-            .on_click(move |ctx, _, _| {
-                ctx.dispatch_typed_action(AgentGuardrailDialogAction::Confirm)
-            })
-            .finish();
-
-        let cancel_button = appearance
-            .ui_builder()
-            .button(ButtonVariant::Basic, self.cancel_mouse_state.clone())
-            .with_centered_text_label(crate::t!("common-cancel"))
-            .with_style(button_style)
-            .build()
-            .with_cursor(Cursor::PointingHand)
-            .on_click(move |ctx, _, _| {
-                ctx.dispatch_typed_action(AgentGuardrailDialogAction::Cancel)
-            })
-            .finish();
-
-        let dialog = Container::new(
-            Dialog::new(
-                title,
-                Some(body),
-                UiComponentStyles {
-                    width: Some(460.),
-                    padding: Some(Coords::uniform(24.)),
-                    ..dialog_styles(appearance)
-                },
-            )
-            .with_bottom_row_child(cancel_button)
-            .with_bottom_row_child(confirm_button)
-            .build()
-            .finish(),
-        )
-        .with_margin_top(35.)
-        .finish();
-
-        // Stack needed so that dialog can get bounds information, specifically
-        // to ensure no overlap with the window's traffic lights.
-        let mut stack = Stack::new();
-        stack.add_positioned_child(
-            dialog,
-            OffsetPositioning::offset_from_parent(
-                vec2f(0., 0.),
-                ParentOffsetBounds::WindowByPosition,
-                ParentAnchor::Center,
-                ChildAnchor::Center,
+        modal_frame::confirmation_modal(
+            title,
+            modal_frame::modal_body_text(body, appearance),
+            ChildView::new(&self.close_button).finish(),
+            modal_frame::modal_footer(
+                ChildView::new(&self.cancel_button).finish(),
+                ChildView::new(&self.confirm_button).finish(),
             ),
-        );
-
-        // This blurs the background and makes it uninteractable.
-        Container::new(Align::new(stack.finish()).finish())
-            .with_background_color(Fill::blur().into())
-            .with_corner_radius(app.windows().window_corner_radius())
-            .finish()
+            AgentGuardrailDialogAction::Cancel,
+            app,
+        )
     }
 }
 
@@ -192,7 +152,7 @@ pub enum AgentGuardrailDialogEvent {
     Cancel,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum AgentGuardrailDialogAction {
     Confirm,
     Cancel,

@@ -1,43 +1,25 @@
 use std::path::PathBuf;
 
-use pathfinder_geometry::vector::vec2f;
-use warp_core::ui::theme::Fill;
 use warpui::{
-    elements::{
-        Align, ChildAnchor, ChildView, Container, OffsetPositioning, ParentAnchor,
-        ParentOffsetBounds, Stack,
-    },
-    keymap::{FixedBinding, Keystroke},
-    ui_components::components::{UiComponent, UiComponentStyles},
-    AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle,
+    elements::ChildView, keymap::Keystroke, AppContext, Element, Entity, SingletonEntity,
+    TypedActionView, View, ViewContext, ViewHandle,
 };
 
 use crate::{
     appearance::Appearance,
-    ui_components::dialog::{dialog_styles, Dialog},
-    view_components::action_button::{
-        ActionButton, DangerPrimaryTheme, KeystrokeSource, NakedTheme,
-    },
+    ui_components::modal_frame::{self, ConfirmKind},
+    view_components::action_button::{ActionButton, KeystrokeSource},
 };
 
 pub(crate) fn init(app: &mut AppContext) {
     use warpui::keymap::macros::*;
 
-    app.register_fixed_bindings([
-        FixedBinding::new(
-            "escape",
-            RemoveTabConfigConfirmationAction::Cancel,
-            id!(RemoveTabConfigConfirmationDialog::ui_name()),
-        ),
-        FixedBinding::new(
-            "enter",
-            RemoveTabConfigConfirmationAction::Confirm,
-            id!(RemoveTabConfigConfirmationDialog::ui_name()),
-        ),
-    ]);
+    app.register_fixed_bindings(modal_frame::confirmation_bindings(
+        RemoveTabConfigConfirmationAction::Cancel,
+        RemoveTabConfigConfirmationAction::Confirm,
+        id!(RemoveTabConfigConfirmationDialog::ui_name()),
+    ));
 }
-
-const DIALOG_WIDTH: f32 = 460.;
 
 #[cfg_attr(target_family = "wasm", allow(dead_code))]
 pub(crate) enum RemoveTabConfigConfirmationEvent {
@@ -45,13 +27,14 @@ pub(crate) enum RemoveTabConfigConfirmationEvent {
     Cancel,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum RemoveTabConfigConfirmationAction {
     Confirm,
     Cancel,
 }
 
 pub(crate) struct RemoveTabConfigConfirmationDialog {
+    close_button: ViewHandle<ActionButton>,
     cancel_button: ViewHandle<ActionButton>,
     confirm_button: ViewHandle<ActionButton>,
     config_name: String,
@@ -60,22 +43,28 @@ pub(crate) struct RemoveTabConfigConfirmationDialog {
 
 impl RemoveTabConfigConfirmationDialog {
     pub fn new(ctx: &mut ViewContext<Self>) -> Self {
+        let close_button = ctx.add_typed_action_view(|_| {
+            modal_frame::close_button(RemoveTabConfigConfirmationAction::Cancel)
+        });
         let cancel_button = ctx.add_typed_action_view(|_| {
-            ActionButton::new(crate::t!("common-cancel"), NakedTheme).on_click(|ctx| {
-                ctx.dispatch_typed_action(RemoveTabConfigConfirmationAction::Cancel);
-            })
+            modal_frame::cancel_button(
+                crate::t!("common-cancel"),
+                RemoveTabConfigConfirmationAction::Cancel,
+            )
         });
 
         let enter_keystroke = Keystroke::parse("enter").expect("Valid keystroke");
         let confirm_button = ctx.add_typed_action_view(|ctx| {
-            ActionButton::new(crate::t!("common-remove"), DangerPrimaryTheme)
-                .with_keybinding(KeystrokeSource::Fixed(enter_keystroke), ctx)
-                .on_click(|ctx| {
-                    ctx.dispatch_typed_action(RemoveTabConfigConfirmationAction::Confirm);
-                })
+            modal_frame::confirm_button(
+                crate::t!("common-remove"),
+                ConfirmKind::Destructive,
+                RemoveTabConfigConfirmationAction::Confirm,
+            )
+            .with_keybinding(KeystrokeSource::Fixed(enter_keystroke), ctx)
         });
 
         Self {
+            close_button,
             cancel_button,
             confirm_button,
             config_name: String::new(),
@@ -103,44 +92,20 @@ impl View for RemoveTabConfigConfirmationDialog {
     }
 
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
-        let appearance = Appearance::as_ref(app);
-
-        let cancel_button = Container::new(ChildView::new(&self.cancel_button).finish())
-            .with_margin_right(12.)
-            .finish();
-
-        let title = format!("Remove '{}'?", self.config_name);
-
-        let dialog = Dialog::new(
-            title,
-            Some(
-                "This tab config will be permanently deleted. This action cannot be undone.".into(),
+        modal_frame::confirmation_modal(
+            crate::t!("tab-config-remove-title", name = self.config_name.clone()),
+            modal_frame::modal_body_text(
+                crate::t!("tab-config-remove-body"),
+                Appearance::as_ref(app),
             ),
-            UiComponentStyles {
-                width: Some(DIALOG_WIDTH),
-                ..dialog_styles(appearance)
-            },
+            ChildView::new(&self.close_button).finish(),
+            modal_frame::modal_footer(
+                ChildView::new(&self.cancel_button).finish(),
+                ChildView::new(&self.confirm_button).finish(),
+            ),
+            RemoveTabConfigConfirmationAction::Cancel,
+            app,
         )
-        .with_bottom_row_child(cancel_button)
-        .with_bottom_row_child(ChildView::new(&self.confirm_button).finish())
-        .build()
-        .finish();
-
-        let mut stack = Stack::new();
-        stack.add_positioned_child(
-            dialog,
-            OffsetPositioning::offset_from_parent(
-                vec2f(0., 0.),
-                ParentOffsetBounds::WindowByPosition,
-                ParentAnchor::Center,
-                ChildAnchor::Center,
-            ),
-        );
-
-        Container::new(Align::new(stack.finish()).finish())
-            .with_background_color(Fill::blur().into())
-            .with_corner_radius(app.windows().window_corner_radius())
-            .finish()
     }
 }
 

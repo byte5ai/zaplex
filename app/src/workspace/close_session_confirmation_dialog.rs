@@ -1,25 +1,25 @@
-use pathfinder_geometry::vector::vec2f;
-use warp_core::ui::theme::Fill;
 use warpui::{
-    elements::{
-        Align, ChildAnchor, Container, MouseStateHandle, OffsetPositioning, ParentAnchor,
-        ParentOffsetBounds, Stack,
-    },
-    fonts::Weight,
-    platform::Cursor,
-    ui_components::{
-        button::ButtonVariant,
-        components::{Coords, UiComponent, UiComponentStyles},
-    },
-    AppContext, Element, Entity, EntityId, SingletonEntity, TypedActionView, View, ViewContext,
+    elements::ChildView, AppContext, Element, Entity, EntityId, SingletonEntity, TypedActionView,
+    View, ViewContext, ViewHandle,
 };
 
 use crate::{
     appearance::Appearance,
     pane_group::PaneId,
-    ui_components::dialog::{dialog_styles, Dialog},
+    ui_components::modal_frame::{self, ConfirmKind},
+    view_components::action_button::ActionButton,
     workspace::TabMovement,
 };
+
+pub fn init(app: &mut AppContext) {
+    use warpui::keymap::macros::*;
+
+    app.register_fixed_bindings(modal_frame::confirmation_bindings(
+        CloseSessionConfirmationAction::Cancel,
+        CloseSessionConfirmationAction::CloseSession,
+        id!(CloseSessionConfirmationDialog::ui_name()),
+    ));
+}
 
 #[allow(clippy::enum_variant_names)]
 #[derive(Copy, Clone)]
@@ -42,18 +42,36 @@ pub enum OpenDialogSource {
 }
 
 pub struct CloseSessionConfirmationDialog {
-    cancel_mouse_state: MouseStateHandle,
-    confirm_mouse_state: MouseStateHandle,
+    close_button: ViewHandle<ActionButton>,
+    cancel_button: ViewHandle<ActionButton>,
+    confirm_button: ViewHandle<ActionButton>,
     // Source will be None if dialog was never opened, since there is no reasonable default
     open_confirmation_source: Option<OpenDialogSource>,
 }
 
 #[allow(dead_code)]
 impl CloseSessionConfirmationDialog {
-    pub fn new() -> Self {
+    pub fn new(ctx: &mut ViewContext<Self>) -> Self {
+        let close_button = ctx.add_typed_action_view(|_| {
+            modal_frame::close_button(CloseSessionConfirmationAction::Cancel)
+        });
+        let cancel_button = ctx.add_typed_action_view(|_| {
+            modal_frame::cancel_button(
+                crate::t!("common-cancel"),
+                CloseSessionConfirmationAction::Cancel,
+            )
+        });
+        let confirm_button = ctx.add_typed_action_view(|_| {
+            modal_frame::confirm_button(
+                crate::t!("menu-tab-close"),
+                ConfirmKind::Destructive,
+                CloseSessionConfirmationAction::CloseSession,
+            )
+        });
         Self {
-            cancel_mouse_state: Default::default(),
-            confirm_mouse_state: Default::default(),
+            close_button,
+            cancel_button,
+            confirm_button,
             open_confirmation_source: None,
         }
     }
@@ -75,76 +93,25 @@ impl View for CloseSessionConfirmationDialog {
         "CloseSessionConfirmation"
     }
 
+    fn on_focus(&mut self, _focus_ctx: &warpui::FocusContext, ctx: &mut ViewContext<Self>) {
+        ctx.focus_self();
+    }
+
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
-        let appearance = Appearance::as_ref(app);
-        let button_style = UiComponentStyles {
-            font_size: Some(14.),
-            font_weight: Some(Weight::Bold),
-            width: Some(202.),
-            height: Some(40.),
-            ..Default::default()
-        };
-
-        let close_tab_button = appearance
-            .ui_builder()
-            .button(ButtonVariant::Accent, self.confirm_mouse_state.clone())
-            .with_centered_text_label(crate::t!("menu-tab-close"))
-            .with_style(button_style)
-            .build()
-            .with_cursor(Cursor::PointingHand)
-            .on_click(|ctx, _, _| {
-                ctx.dispatch_typed_action(CloseSessionConfirmationAction::CloseSession)
-            })
-            .finish();
-
-        let cancel_button = appearance
-            .ui_builder()
-            .button(ButtonVariant::Basic, self.cancel_mouse_state.clone())
-            .with_centered_text_label(crate::t!("common-cancel"))
-            .with_style(button_style)
-            .build()
-            .with_cursor(Cursor::PointingHand)
-            .on_click(move |ctx, _, _| {
-                ctx.dispatch_typed_action(CloseSessionConfirmationAction::Cancel)
-            })
-            .finish();
-
-        let dialog = Container::new(
-            Dialog::new(
-                crate::t!("workspace-close-pinned-tab-title"),
-                Some(crate::t!("workspace-close-pinned-tab-body")),
-                UiComponentStyles {
-                    width: Some(460.),
-                    padding: Some(Coords::uniform(24.)),
-                    ..dialog_styles(appearance)
-                },
-            )
-            .with_bottom_row_child(cancel_button)
-            .with_bottom_row_child(close_tab_button)
-            .build()
-            .finish(),
-        )
-        .with_margin_top(35.)
-        .finish();
-
-        // Stack needed so that dialog can get bounds information,
-        // specifically to ensure no overlap with the window's traffic lights
-        let mut stack = Stack::new();
-        stack.add_positioned_child(
-            dialog,
-            OffsetPositioning::offset_from_parent(
-                vec2f(0., 0.),
-                ParentOffsetBounds::WindowByPosition,
-                ParentAnchor::Center,
-                ChildAnchor::Center,
+        modal_frame::confirmation_modal(
+            crate::t!("workspace-close-pinned-tab-title"),
+            modal_frame::modal_body_text(
+                crate::t!("workspace-close-pinned-tab-body"),
+                Appearance::as_ref(app),
             ),
-        );
-
-        // This blurs the background and makes it uninteractable
-        Container::new(Align::new(stack.finish()).finish())
-            .with_background_color(Fill::blur().into())
-            .with_corner_radius(app.windows().window_corner_radius())
-            .finish()
+            ChildView::new(&self.close_button).finish(),
+            modal_frame::modal_footer(
+                ChildView::new(&self.cancel_button).finish(),
+                ChildView::new(&self.confirm_button).finish(),
+            ),
+            CloseSessionConfirmationAction::Cancel,
+            app,
+        )
     }
 }
 
@@ -155,7 +122,7 @@ pub enum CloseSessionConfirmationEvent {
     Cancel,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum CloseSessionConfirmationAction {
     CloseSession,
     Cancel,

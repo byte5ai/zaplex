@@ -1,46 +1,29 @@
-use pathfinder_geometry::vector::vec2f;
-use warp_core::ui::{color::coloru_with_opacity, theme::Fill};
 use warpui::{
     elements::{
-        Align, ChildAnchor, ConstrainedBox, Container, CrossAxisAlignment, Flex, Hoverable,
-        MouseStateHandle, OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds,
-        Stack, Text,
+        ChildView, ConstrainedBox, Container, CrossAxisAlignment, Flex, ParentElement, Text,
     },
-    fonts::Weight,
-    keymap::{FixedBinding, Keystroke},
-    platform::Cursor,
-    ui_components::{
-        button::ButtonVariant,
-        components::{Coords, UiComponent, UiComponentStyles},
-    },
+    keymap::Keystroke,
     AppContext, Element, Entity, EntityId, SingletonEntity, TypedActionView, View, ViewContext,
+    ViewHandle,
 };
 
 use crate::{
     ai::agent::{conversation::AIConversationId, AIAgentExchangeId},
     appearance::Appearance,
-    ui_components::dialog::{dialog_styles, Dialog},
     ui_components::icons::Icon,
+    ui_components::modal_frame::{self, ConfirmKind},
+    view_components::action_button::{ActionButton, KeystrokeSource},
 };
 
 pub fn init(app: &mut AppContext) {
     use warpui::keymap::macros::*;
 
-    app.register_fixed_bindings([
-        FixedBinding::new(
-            "escape",
-            RewindConfirmationAction::Cancel,
-            id!(RewindConfirmationDialog::ui_name()),
-        ),
-        FixedBinding::new(
-            "enter",
-            RewindConfirmationAction::Confirm,
-            id!(RewindConfirmationDialog::ui_name()),
-        ),
-    ]);
+    app.register_fixed_bindings(modal_frame::confirmation_bindings(
+        RewindConfirmationAction::Cancel,
+        RewindConfirmationAction::Confirm,
+        id!(RewindConfirmationDialog::ui_name()),
+    ));
 }
-
-const DIALOG_WIDTH: f32 = 460.;
 
 /// Data needed to perform the rewind action after confirmation
 #[derive(Clone)]
@@ -51,23 +34,36 @@ pub struct RewindDialogSource {
 }
 
 pub struct RewindConfirmationDialog {
-    cancel_mouse_state: MouseStateHandle,
-    confirm_mouse_state: MouseStateHandle,
+    close_button: ViewHandle<ActionButton>,
+    cancel_button: ViewHandle<ActionButton>,
+    confirm_button: ViewHandle<ActionButton>,
     /// Source will be None if dialog was never opened
     rewind_source: Option<RewindDialogSource>,
 }
 
-impl Default for RewindConfirmationDialog {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl RewindConfirmationDialog {
-    pub fn new() -> Self {
+    pub fn new(ctx: &mut ViewContext<Self>) -> Self {
+        let close_button = ctx
+            .add_typed_action_view(|_| modal_frame::close_button(RewindConfirmationAction::Cancel));
+        let cancel_button = ctx.add_typed_action_view(|_| {
+            modal_frame::cancel_button(
+                crate::t!("rewind-dialog-cancel"),
+                RewindConfirmationAction::Cancel,
+            )
+        });
+        let enter_keystroke = Keystroke::parse("enter").expect("Valid keystroke");
+        let confirm_button = ctx.add_typed_action_view(|ctx| {
+            modal_frame::confirm_button(
+                crate::t!("rewind-dialog-confirm"),
+                ConfirmKind::Default,
+                RewindConfirmationAction::Confirm,
+            )
+            .with_keybinding(KeystrokeSource::Fixed(enter_keystroke), ctx)
+        });
         Self {
-            cancel_mouse_state: Default::default(),
-            confirm_mouse_state: Default::default(),
+            close_button,
+            cancel_button,
+            confirm_button,
             rewind_source: None,
         }
     }
@@ -93,102 +89,14 @@ impl View for RewindConfirmationDialog {
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
         let appearance = Appearance::as_ref(app);
         let theme = appearance.theme();
-
-        let button_style = UiComponentStyles {
-            font_size: Some(14.),
-            font_weight: Some(Weight::Bold),
-            height: Some(40.),
-            ..Default::default()
-        };
-
-        // Build rewind button label with Enter keyboard shortcut indicator
-        let enter_keystroke = Keystroke::parse("enter").expect("Valid keystroke");
-        let text_color = theme.main_text_color(theme.accent()).into_solid();
-        let rewind_button_label = Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_child(
-                Text::new_inline(
-                    crate::t!("rewind-dialog-confirm"),
-                    appearance.ui_font_family(),
-                    14.,
-                )
-                .with_color(text_color)
-                .finish(),
-            )
-            .with_child(
-                Container::new(
-                    appearance
-                        .ui_builder()
-                        .keyboard_shortcut(&enter_keystroke)
-                        .with_style(UiComponentStyles {
-                            font_size: Some(10.),
-                            height: Some(16.),
-                            padding: Some(Coords::uniform(1.)),
-                            border_width: Some(1.),
-                            border_color: Some(coloru_with_opacity(text_color, 60).into()),
-                            font_color: Some(text_color),
-                            font_family_id: Some(appearance.ui_font_family()),
-                            ..Default::default()
-                        })
-                        .with_line_height_ratio(1.0)
-                        .build()
-                        .finish(),
-                )
-                .with_margin_left(8.)
-                .finish(),
-            )
-            .finish();
-
-        let rewind_button = appearance
-            .ui_builder()
-            .button(ButtonVariant::Accent, self.confirm_mouse_state.clone())
-            .with_custom_label(rewind_button_label)
-            .with_style(UiComponentStyles {
-                padding: Some(Coords {
-                    left: 16.,
-                    right: 16.,
-                    top: 0.,
-                    bottom: 0.,
-                }),
-                ..button_style
-            })
-            .build()
-            .with_cursor(Cursor::PointingHand)
-            .on_click(move |ctx, _, _| ctx.dispatch_typed_action(RewindConfirmationAction::Confirm))
-            .finish();
-
-        let cancel_text_color = theme.sub_text_color(theme.surface_2());
-        let cancel_button = Container::new(
-            Hoverable::new(self.cancel_mouse_state.clone(), move |mouse_state| {
-                let color = if mouse_state.is_mouse_over_element() {
-                    theme.main_text_color(theme.surface_2())
-                } else {
-                    cancel_text_color
-                };
-                Text::new_inline(
-                    crate::t!("rewind-dialog-cancel"),
-                    appearance.ui_font_family(),
-                    14.,
-                )
-                .with_color(color.into_solid())
-                .finish()
-            })
-            .with_cursor(Cursor::PointingHand)
-            .on_click(move |ctx, _, _| ctx.dispatch_typed_action(RewindConfirmationAction::Cancel))
-            .finish(),
-        )
-        .with_margin_right(16.)
-        .finish();
-
-        // Info text with icon
-        let info_color = theme.sub_text_color(theme.surface_2());
+        let info_color = theme.sub_text_color(theme.background());
         let info_row = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_child(
                 Container::new(
                     ConstrainedBox::new(Icon::Info.to_warpui_icon(info_color).finish())
-                        .with_height(14.)
-                        .with_width(14.)
+                        .with_height(appearance.ui_font_body())
+                        .with_width(appearance.ui_font_body())
                         .finish(),
                 )
                 .with_margin_right(6.)
@@ -198,49 +106,32 @@ impl View for RewindConfirmationDialog {
                 Text::new_inline(
                     crate::t!("rewind-dialog-info"),
                     appearance.ui_font_family(),
-                    12.,
+                    appearance.ui_font_footnote(),
                 )
                 .with_color(info_color.into_solid())
                 .finish(),
             )
             .finish();
-
-        let dialog = Container::new(
-            Dialog::new(
-                crate::t!("rewind-dialog-title"),
-                Some(crate::t!("rewind-dialog-body")),
-                UiComponentStyles {
-                    width: Some(DIALOG_WIDTH),
-                    padding: Some(Coords::uniform(24.)),
-                    ..dialog_styles(appearance)
-                },
-            )
+        let body = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_spacing(12.)
+            .with_child(modal_frame::modal_body_text(
+                crate::t!("rewind-dialog-body"),
+                appearance,
+            ))
             .with_child(info_row)
-            .with_bottom_row_child(cancel_button)
-            .with_bottom_row_child(rewind_button)
-            .build()
-            .finish(),
-        )
-        .with_margin_top(35.)
-        .finish();
-
-        // Stack needed so that dialog can get bounds information
-        let mut stack = Stack::new();
-        stack.add_positioned_child(
-            dialog,
-            OffsetPositioning::offset_from_parent(
-                vec2f(0., 0.),
-                ParentOffsetBounds::WindowByPosition,
-                ParentAnchor::Center,
-                ChildAnchor::Center,
+            .finish();
+        modal_frame::confirmation_modal(
+            crate::t!("rewind-dialog-title"),
+            body,
+            ChildView::new(&self.close_button).finish(),
+            modal_frame::modal_footer(
+                ChildView::new(&self.cancel_button).finish(),
+                ChildView::new(&self.confirm_button).finish(),
             ),
-        );
-
-        // This blurs the background and makes it uninteractable
-        Container::new(Align::new(stack.finish()).finish())
-            .with_background_color(Fill::blur().into())
-            .with_corner_radius(app.windows().window_corner_radius())
-            .finish()
+            RewindConfirmationAction::Cancel,
+            app,
+        )
     }
 }
 
@@ -249,7 +140,7 @@ pub enum RewindConfirmationEvent {
     Cancel,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum RewindConfirmationAction {
     Confirm,
     Cancel,
