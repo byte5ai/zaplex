@@ -20,6 +20,7 @@ use warpui::{
     ViewContext, ViewHandle,
 };
 
+use crate::settings::{EnableSshAutoDiscovery, EnableSshWrapper, SshSettings};
 use crate::terminal::zaplexify::settings::{
     EnableSshZaplexification, SshExtensionInstallMode, SshExtensionInstallModeSetting,
     UseSshTmuxWrapper, ZaplexifySettingsChangedEvent,
@@ -93,11 +94,14 @@ pub struct ZaplexifyPageView {
     add_denylisted_ssh_editor: ViewHandle<SubmittableTextInput>,
 
     ssh_extension_install_mode_dropdown: ViewHandle<Dropdown<ZaplexifyPageAction>>,
+    /// The legacy SSH wrapper was toggled on this page; it only applies to new sessions.
+    ssh_wrapper_toggled: bool,
 }
 
 impl ZaplexifyPageView {
     pub fn new(ctx: &mut ViewContext<Self>) -> Self {
         let zaplexify_settings_handle = ZaplexifySettings::handle(ctx);
+        ctx.subscribe_to_model(&SshSettings::handle(ctx), |_, _, _, ctx| ctx.notify());
 
         ctx.observe(&zaplexify_settings_handle, Self::update_button_states);
         ctx.subscribe_to_model(&zaplexify_settings_handle, move |me, model, event, ctx| {
@@ -160,6 +164,7 @@ impl ZaplexifyPageView {
             remove_denylisted_ssh_button_states: Default::default(),
             add_denylisted_ssh_editor,
             ssh_extension_install_mode_dropdown,
+            ssh_wrapper_toggled: false,
         };
 
         instance.update_button_states(zaplexify_settings_handle, ctx);
@@ -178,16 +183,36 @@ impl ZaplexifyPageView {
             )),
         ];
 
+        // Every SSH setting lives in this one section: shell integration for
+        // interactive sessions, the legacy wrapper and `~/.ssh/config` discovery.
+        let mut ssh_widgets: Vec<Box<dyn SettingsWidget<View = Self>>> = Vec::new();
         let zaplexify_settings = ZaplexifySettings::as_ref(ctx);
         if FeatureFlag::SSHTmuxWrapper.is_enabled()
             && zaplexify_settings
                 .enable_ssh_zaplexification
                 .is_supported_on_current_platform()
         {
+            ssh_widgets.push(Box::new(SSHWidget::default()));
+        }
+        let ssh_settings = SshSettings::as_ref(ctx);
+        if !FeatureFlag::SSHTmuxWrapper.is_enabled()
+            && ssh_settings
+                .enable_legacy_ssh_wrapper
+                .is_supported_on_current_platform()
+        {
+            ssh_widgets.push(Box::new(SshWrapperWidget::default()));
+        }
+        if ssh_settings
+            .enable_ssh_auto_discovery
+            .is_supported_on_current_platform()
+        {
+            ssh_widgets.push(Box::new(SshAutoDiscoveryWidget::default()));
+        }
+        if !ssh_widgets.is_empty() {
             categories.push(
                 Category::new(
                     Box::leak(crate::t!("settings-zaplexify-section-ssh").into_boxed_str()),
-                    vec![Box::new(SSHWidget::default())],
+                    ssh_widgets,
                 )
                 .with_subtitle(Box::leak(
                     crate::t!("settings-zaplexify-section-ssh-subtitle").into_boxed_str(),
@@ -439,6 +464,8 @@ pub enum ZaplexifyPageAction {
     ToggleSshZaplexification,
     /// Set the SSH extension installation mode (always ask / always install / always skip).
     SetSshExtensionInstallMode(SshExtensionInstallMode),
+    ToggleSshWrapper,
+    ToggleSshAutoDiscovery,
     OpenUrl(String),
 }
 
@@ -485,6 +512,21 @@ impl TypedActionView for ZaplexifyPageView {
                     );
                 });
             }
+            ToggleSshWrapper => {
+                self.ssh_wrapper_toggled = true;
+                SshSettings::handle(ctx).update(ctx, |ssh_settings, ctx| {
+                    report_if_error!(ssh_settings
+                        .enable_legacy_ssh_wrapper
+                        .toggle_and_save_value(ctx));
+                });
+            }
+            ToggleSshAutoDiscovery => {
+                SshSettings::handle(ctx).update(ctx, |ssh_settings, ctx| {
+                    report_if_error!(ssh_settings
+                        .enable_ssh_auto_discovery
+                        .toggle_and_save_value(ctx));
+                });
+            }
             SetSshExtensionInstallMode(mode) => {
                 ZaplexifySettings::handle(ctx).update(ctx, |zaplexify_settings, ctx| {
                     report_if_error!(zaplexify_settings
@@ -515,6 +557,12 @@ impl SettingsPageMeta for ZaplexifyPageView {
 
     fn should_render(&self, _ctx: &AppContext) -> bool {
         true
+    }
+
+    fn on_page_selected(&mut self, _allow_steal_focus: bool, _ctx: &mut ViewContext<Self>) {
+        // The "takes effect in new sessions" hint belongs to a toggle made
+        // during this visit only.
+        self.ssh_wrapper_toggled = false;
     }
 
     fn update_filter(&mut self, query: &str, ctx: &mut ViewContext<Self>) -> MatchData {
@@ -847,4 +895,100 @@ mod styles {
     /// even at smaller window sizes. We picked an offset that cuts off the first item
     /// to imply the user should scroll to see more.
     pub const MINIMUM_SCROLL_OFFSET_AFTER_SSH: f32 = 40.;
+}
+
+#[derive(Default)]
+struct SshWrapperWidget {
+    additional_info_link: MouseStateHandle,
+    switch_state: SwitchStateHandle,
+    local_only_icon_tooltip_states: RefCell<HashMap<String, MouseStateHandle>>,
+}
+
+impl SettingsWidget for SshWrapperWidget {
+    type View = ZaplexifyPageView;
+
+    fn search_terms(&self) -> &str {
+        "ssh wrapper"
+    }
+
+    fn render(
+        &self,
+        view: &Self::View,
+        appearance: &Appearance,
+        app: &AppContext,
+    ) -> Box<dyn Element> {
+        render_body_item::<ZaplexifyPageAction>(
+            crate::t!("settings-features-ssh-wrapper"),
+            Some(AdditionalInfo {
+                mouse_state: self.additional_info_link.clone(),
+                on_click_action: None,
+                secondary_text: view
+                    .ssh_wrapper_toggled
+                    .then(|| crate::t!("settings-features-takes-effect-new-sessions")),
+                tooltip_override_text: None,
+            }),
+            LocalOnlyIconState::for_setting(
+                EnableSshWrapper::storage_key(),
+                EnableSshWrapper::sync_to_cloud(),
+                &mut self.local_only_icon_tooltip_states.borrow_mut(),
+                app,
+            ),
+            ToggleState::Enabled,
+            appearance,
+            appearance
+                .ui_builder()
+                .switch(self.switch_state.clone())
+                .check(*SshSettings::as_ref(app).enable_legacy_ssh_wrapper.value())
+                .build()
+                .on_click(|ctx, _, _| {
+                    ctx.dispatch_typed_action(ZaplexifyPageAction::ToggleSshWrapper);
+                })
+                .finish(),
+            None,
+        )
+    }
+}
+
+#[derive(Default)]
+struct SshAutoDiscoveryWidget {
+    switch_state: SwitchStateHandle,
+    local_only_icon_tooltip_states: RefCell<HashMap<String, MouseStateHandle>>,
+}
+
+impl SettingsWidget for SshAutoDiscoveryWidget {
+    type View = ZaplexifyPageView;
+
+    fn search_terms(&self) -> &str {
+        "ssh auto discovery config hosts"
+    }
+
+    fn render(
+        &self,
+        _view: &Self::View,
+        appearance: &Appearance,
+        app: &AppContext,
+    ) -> Box<dyn Element> {
+        render_body_item::<ZaplexifyPageAction>(
+            crate::t!("settings-features-ssh-auto-discovery"),
+            None,
+            LocalOnlyIconState::for_setting(
+                EnableSshAutoDiscovery::storage_key(),
+                EnableSshAutoDiscovery::sync_to_cloud(),
+                &mut self.local_only_icon_tooltip_states.borrow_mut(),
+                app,
+            ),
+            ToggleState::Enabled,
+            appearance,
+            appearance
+                .ui_builder()
+                .switch(self.switch_state.clone())
+                .check(*SshSettings::as_ref(app).enable_ssh_auto_discovery.value())
+                .build()
+                .on_click(|ctx, _, _| {
+                    ctx.dispatch_typed_action(ZaplexifyPageAction::ToggleSshAutoDiscovery);
+                })
+                .finish(),
+            None,
+        )
+    }
 }

@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.5.1] — 2026-11-29
+
+- Einstellungen: Die Seite „Zaplexify“ heißt jetzt „Shell & SSH“ und bündelt alle SSH-Schalter (tmux-Wrapper, Legacy-Wrapper, automatische Erkennung), die vorher verstreut unter „Features“ lagen (#814).
+
 ## [1.5.0] — 2026-11-29
 
 - Neue Tastenkürzel: ⌃⌘N öffnet „Neuer Agent…“, ⌃⌘J springt von überall zur nächsten wartenden Session (unter Linux/Windows Strg-Umschalt-N/J); der Tooltip des Wartesignals nennt sie und das Kürzel für „Offene Punkte“. Die Hover-Hervorhebung der Sidebar-Icons sitzt jetzt immer auf dem richtigen Icon (#814).
