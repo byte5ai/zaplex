@@ -211,6 +211,40 @@ pub enum ToolPanelView {
     CockpitAccounts,
 }
 
+const TOOLBELT_SEPARATOR_HEIGHT: f32 = 14.;
+
+/// The toolbelt's groups, shown in this order with a hairline between them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ToolbeltGroup {
+    Agents,
+    Remote,
+    Local,
+}
+
+impl ToolPanelView {
+    pub fn toolbelt_group(self) -> ToolbeltGroup {
+        match self {
+            Self::Cockpit | Self::CockpitAccounts | Self::ConversationListView => {
+                ToolbeltGroup::Agents
+            }
+            Self::SshManager | Self::ServerFileBrowser => ToolbeltGroup::Remote,
+            Self::ProjectExplorer
+            | Self::GlobalSearch { .. }
+            | Self::ZaplexDrive
+            | Self::SkillManager => ToolbeltGroup::Local,
+        }
+    }
+}
+
+/// Whether a group hairline belongs before each button.
+fn toolbelt_separators(groups: &[ToolbeltGroup]) -> Vec<bool> {
+    groups
+        .iter()
+        .enumerate()
+        .map(|(index, group)| index > 0 && groups[index - 1] != *group)
+        .collect()
+}
+
 /// Encapsulates the active view state to enforce that all mutations go through
 /// `active_view_state::set`, which handles necessary side effects.
 mod active_view_state {
@@ -252,6 +286,7 @@ mod active_view_state {
 }
 
 pub struct ToolbeltButtonConfig {
+    pub group: ToolbeltGroup,
     pub icon: warp_core::ui::Icon,
     /// Optional icon to use when the given toolbelt option is in an active state.
     pub active_icon: Option<warp_core::ui::Icon>,
@@ -647,7 +682,8 @@ impl LeftPanelView {
                 ];
 
                 ToolbeltButtonConfig {
-                    icon: Icon::FileCopy,
+                    group: view.toolbelt_group(),
+                    icon: Icon::Code1,
                     active_icon: None,
                     tooltip_text: crate::t!("workspace-left-panel-project-explorer"),
                     action: LeftPanelAction::ProjectExplorer,
@@ -663,6 +699,7 @@ impl LeftPanelView {
                 ];
 
                 ToolbeltButtonConfig {
+                    group: view.toolbelt_group(),
                     icon: Icon::Search,
                     active_icon: None,
                     tooltip_text: crate::t!("workspace-left-panel-global-search"),
@@ -681,6 +718,7 @@ impl LeftPanelView {
                 ];
 
                 ToolbeltButtonConfig {
+                    group: view.toolbelt_group(),
                     icon: Icon::ZaplexDrive,
                     active_icon: None,
                     tooltip_text: crate::t!("workspace-left-panel-warp-drive"),
@@ -697,6 +735,7 @@ impl LeftPanelView {
                 ];
 
                 ToolbeltButtonConfig {
+                    group: view.toolbelt_group(),
                     icon: Icon::Conversation,
                     active_icon: Some(Icon::Conversation),
                     tooltip_text: crate::t!("workspace-left-panel-agent-conversations"),
@@ -709,6 +748,7 @@ impl LeftPanelView {
             ToolPanelView::SshManager => {
                 let tooltip_keybinding_names = vec![LEFT_PANEL_SSH_MANAGER_BINDING_NAME];
                 ToolbeltButtonConfig {
+                    group: view.toolbelt_group(),
                     icon: Icon::Server01,
                     active_icon: None,
                     tooltip_text: crate::t!("workspace-left-panel-ssh-manager"),
@@ -721,6 +761,7 @@ impl LeftPanelView {
             ToolPanelView::ServerFileBrowser => {
                 let tooltip_keybinding_names = Vec::new();
                 ToolbeltButtonConfig {
+                    group: view.toolbelt_group(),
                     icon: Icon::Folder,
                     active_icon: None,
                     tooltip_text: crate::t!("workspace-left-panel-server-file-browser"),
@@ -733,6 +774,7 @@ impl LeftPanelView {
             ToolPanelView::SkillManager => {
                 let tooltip_keybinding_names = vec![LEFT_PANEL_SKILL_MANAGER_BINDING_NAME];
                 ToolbeltButtonConfig {
+                    group: view.toolbelt_group(),
                     icon: Icon::BookOpen,
                     active_icon: None,
                     tooltip_text: crate::t!("workspace-left-panel-skill-manager"),
@@ -745,7 +787,8 @@ impl LeftPanelView {
             ToolPanelView::Cockpit => {
                 let tooltip_keybinding_names = Vec::new();
                 ToolbeltButtonConfig {
-                    icon: Icon::Grid,
+                    group: view.toolbelt_group(),
+                    icon: Icon::Agent,
                     active_icon: None,
                     tooltip_text: crate::t!("workspace-left-panel-cockpit"),
                     action: LeftPanelAction::Cockpit,
@@ -757,6 +800,7 @@ impl LeftPanelView {
             ToolPanelView::CockpitAccounts => {
                 let tooltip_keybinding_names = Vec::new();
                 ToolbeltButtonConfig {
+                    group: view.toolbelt_group(),
                     icon: Icon::Users,
                     active_icon: None,
                     tooltip_text: crate::t!("workspace-left-panel-cockpit-accounts"),
@@ -1236,6 +1280,19 @@ impl LeftPanelView {
         }
     }
 
+    /// The hairline between two toolbelt groups.
+    fn render_group_separator(appearance: &Appearance) -> Box<dyn Element> {
+        Container::new(
+            ConstrainedBox::new(Empty::new().finish())
+                .with_width(1.)
+                .with_height(TOOLBELT_SEPARATOR_HEIGHT)
+                .finish(),
+        )
+        .with_background(internal_colors::fg_overlay_3(appearance.theme()))
+        .with_horizontal_margin(2.)
+        .finish()
+    }
+
     fn render_button(
         button_config: &ToolbeltButtonConfig,
         mouse_state: MouseStateHandle,
@@ -1525,43 +1582,52 @@ impl View for LeftPanelView {
         // If there is only one button in the toolbelt row,
         // there is no need to show it as it's a bit redundant.
         let toolbelt_button_row = if self.toolbelt_buttons.len() > 1 {
-            Some(
-                Flex::row()
-                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                    .with_spacing(4.0)
-                    .with_children(self.toolbelt_buttons.iter().map(|button_config| {
-                        let mouse_state =
-                            self.mouse_state_handles.for_action(&button_config.action);
-                        if sessions_attention
-                            && matches!(button_config.action, LeftPanelAction::Cockpit)
-                        {
-                            // The mark is never colour alone: the tooltip
-                            // names how many agents wait.
-                            let tooltip = crate::t!(
-                                "workspace-left-panel-cockpit-waiting",
-                                count = (self.fleet_waiting as i64)
-                            );
-                            Self::with_attention_mark(
-                                Self::render_button(
-                                    button_config,
-                                    mouse_state.clone(),
-                                    tooltip,
-                                    appearance,
-                                ),
-                                appearance,
-                            )
-                        } else {
-                            Self::render_button(
-                                button_config,
-                                mouse_state.clone(),
-                                button_config.tooltip_text.clone(),
-                                appearance,
-                            )
-                        }
-                    }))
-                    .with_main_axis_size(MainAxisSize::Min)
-                    .finish(),
-            )
+            let groups: Vec<ToolbeltGroup> = self
+                .toolbelt_buttons
+                .iter()
+                .map(|button_config| button_config.group)
+                .collect();
+            let mut row = Flex::row()
+                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                .with_spacing(4.0);
+            for (button_config, separated) in self
+                .toolbelt_buttons
+                .iter()
+                .zip(toolbelt_separators(&groups))
+            {
+                if separated {
+                    row.add_child(Self::render_group_separator(appearance));
+                }
+                let mouse_state = self.mouse_state_handles.for_action(&button_config.action);
+                let button = if sessions_attention
+                    && matches!(button_config.action, LeftPanelAction::Cockpit)
+                {
+                    // The mark is never colour alone: the tooltip
+                    // names how many agents wait.
+                    let tooltip = crate::t!(
+                        "workspace-left-panel-cockpit-waiting",
+                        count = (self.fleet_waiting as i64)
+                    );
+                    Self::with_attention_mark(
+                        Self::render_button(
+                            button_config,
+                            mouse_state.clone(),
+                            tooltip,
+                            appearance,
+                        ),
+                        appearance,
+                    )
+                } else {
+                    Self::render_button(
+                        button_config,
+                        mouse_state.clone(),
+                        button_config.tooltip_text.clone(),
+                        appearance,
+                    )
+                };
+                row.add_child(button);
+            }
+            Some(row.with_main_axis_size(MainAxisSize::Min).finish())
         } else {
             None
         };
