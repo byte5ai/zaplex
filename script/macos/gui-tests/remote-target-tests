@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Linux checks for exclusive ownership and scoped remote fixture cleanup."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -81,6 +82,8 @@ class FailureClass(unittest.TestCase):
             b"ssh: connect to host target.example port 22: Connection refused\r\n": "connection-refused",
             b"Connection closed by 192.0.2.7 port 41234\r\n": "connection-closed",
             b"kex_exchange_identification: read: Connection reset by peer\r\n": "connection-closed",
+            b"Connection to relay.example closed by remote host.\r\n": "connection-closed",
+            b"client_loop: send disconnect: Broken pipe\r\n": "connection-closed",
             b"Host key verification failed.\r\n": "host-key-mismatch",
             b"tester@192.0.2.7: Permission denied (publickey).\r\n": "auth-denied",
             b"FileExistsError: [Errno 17] File exists: '/home/tester/.zaplex'\n": "remote-data-exists",
@@ -126,6 +129,25 @@ class RelayDiscovery(unittest.TestCase):
             self.assertEqual(resolved["stricthostkeychecking"], "true")
             self.assertEqual(resolved["loglevel"], "ERROR")
             self.assertEqual(resolved["userknownhostsfile"], str(private / "known-hosts"))
+
+
+    def test_target_unpacks_uploaded_daemon_and_drops_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            (home / "build").mkdir()
+            (home / "build/zaplex").write_bytes(b"daemon")
+            (home / ".zaplex/remote-server").mkdir(parents=True)
+            upload = ".zaplex/remote-server/upload.tar.gz"
+            subprocess.run(["tar", "-czf", str(home / upload), "-C", str(home), "build/zaplex"], check=True)
+            result = subprocess.run(
+                ["bash", "-c", SCRIPT["unpack_command"](upload, "build/zaplex", ".zaplex/remote-server/zaplex-v1.2.3")],
+                cwd=home, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            daemon = home / ".zaplex/remote-server/zaplex-v1.2.3"
+            self.assertEqual(daemon.read_bytes(), b"daemon")
+            self.assertEqual(daemon.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(result.stdout.split()[0], hashlib.sha256(b"daemon").hexdigest())
+            self.assertFalse((home / upload).exists())
 
 
 unittest.main()

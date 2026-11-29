@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import shlex
 import subprocess
 import sys
 import tarfile
@@ -94,7 +95,8 @@ else:
 FAILURE_PATTERNS = (
     ("connect-timeout", (b"Connection timed out", b"Operation timed out")),
     ("connection-refused", (b"Connection refused",)),
-    ("connection-closed", (b"Connection closed", b"Connection reset")),
+    ("connection-closed", (b"Connection closed", b"Connection reset", b"closed by remote host",
+                           b"Broken pipe")),
     ("network-unreachable", (b"No route to host", b"Network is unreachable")),
     ("name-resolution", (b"Could not resolve hostname",)),
     ("host-key-mismatch", (b"Host key verification failed", b"REMOTE HOST IDENTIFICATION HAS CHANGED")),
@@ -127,6 +129,8 @@ RELAY_PORT_SPAN = 40000
 RELAY_ROUNDS = 20
 RELAY_ROUND_PAUSE = 15
 HOST_KEY_ALIAS = "zaplex-acceptance-target"
+TRANSFER_ATTEMPTS = 3
+TRANSFER_TIMEOUT = 600
 
 
 def relay_ports(secret, run):
@@ -153,6 +157,11 @@ def ssh_config(relay, port, private):
             "  ServerAliveCountMax 2\n")
 
 
+def unpack_command(upload, member, destination):
+    return (f"tar -xzOf {upload} {shlex.quote(member)} > {destination} && "
+            f"rm {upload} && chmod 700 {destination} && sha256sum {destination}")
+
+
 def main():
     assert os.environ["GITHUB_REF"] == "refs/heads/main"
     assert os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch"
@@ -166,8 +175,8 @@ def main():
     public.mkdir(exist_ok=True)
     config = Path.home() / ".ssh/config"
 
-    def execute(args, *, data=None):
-        result = subprocess.run(args, input=data, capture_output=True, timeout=120)
+    def execute(args, *, data=None, timeout=120):
+        result = subprocess.run(args, input=data, capture_output=True, timeout=timeout)
         with (private / "commands.log").open("ab") as log:
             log.write(result.stdout + result.stderr)
         if result.returncode:
@@ -241,11 +250,20 @@ def main():
         members = [member for member in tar if Path(member.name).name == "zaplex" and member.isfile()]
         assert len(members) == 1
         binary.write_bytes(tar.extractfile(members[0]).read())
-    execute(["scp", "-F", str(config), str(binary),
-             f"zaplex-test:.zaplex/remote-server/zaplex-{version}"])
+    # The relay carries the compressed archive; the target unpacks the daemon itself.
+    upload = ".zaplex/remote-server/upload.tar.gz"
+    for attempt in range(TRANSFER_ATTEMPTS):
+        try:
+            execute(["scp", "-F", str(config), str(archive), f"zaplex-test:{upload}"],
+                    timeout=TRANSFER_TIMEOUT)
+            break
+        except FixtureFailure:
+            if attempt == TRANSFER_ATTEMPTS - 1:
+                raise
+            print("Remote fixture: retry interrupted transfer", flush=True)
     remote_path = f".zaplex/remote-server/zaplex-{version}"
     output = execute(["ssh", "-F", str(config), "zaplex-test",
-                      f"chmod 700 {remote_path} && sha256sum {remote_path}"])
+                      unpack_command(upload, members[0].name, remote_path)])
     binary_digest = hashlib.sha256(binary.read_bytes()).hexdigest()
     assert output.decode().split()[0] == binary_digest
     report.update(run_id=run, app_version=version, archive_sha256=digest,
