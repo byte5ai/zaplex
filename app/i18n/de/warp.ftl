@@ -4391,3 +4391,5 @@ toast-no-live-agents-to-stop = Es laufen keine Agenten, die angehalten werden k�
 toast-conversation-forked = „{ $title }“ abgezweigt
 toast-workflow-unavailable = Dieser Workflow ist nicht mehr verfügbar.
 toast-object-outdated-reload-link = Lade die neueste Version und versuche es erneut.
+cockpit-attention-pulse-shortcuts = { $next } nächster wartender · { $inbox } Offene Punkte
+keybinding-desc-workspace-open-new-agent-spawn-card = „Neuer Agent…“ öffnen

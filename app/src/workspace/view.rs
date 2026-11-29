@@ -27543,7 +27543,24 @@ impl Workspace {
         let count = n.to_string();
         // The glyph alone does not say what a click does; the tooltip names
         // the count and the action (spec S1 / PRODUCT #11).
-        let tooltip = crate::t!("cockpit-attention-pulse-tooltip", count = (n as i64)).to_string();
+        let mut tooltip =
+            crate::t!("cockpit-attention-pulse-tooltip", count = (n as i64)).to_string();
+        // Name the keyboard paths too: the next waiting agent from anywhere,
+        // and the pull-based inbox of everything waiting.
+        if let (Some(next), Some(inbox)) = (
+            keybinding_name_to_display_string(
+                super::JUMP_TO_NEXT_WAITING_GLOBAL_BINDING_NAME,
+                ctx,
+            ),
+            keybinding_name_to_display_string(super::OPEN_ATTENTION_INBOX_BINDING_NAME, ctx),
+        ) {
+            tooltip.push('\n');
+            tooltip.push_str(&crate::t!(
+                "cockpit-attention-pulse-shortcuts",
+                next = next,
+                inbox = inbox
+            ));
+        }
         let ui_builder = appearance.ui_builder().clone();
         let handle = self.mouse_states.attention_pulse.clone();
         Some(

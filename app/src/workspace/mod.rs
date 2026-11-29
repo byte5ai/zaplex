@@ -108,9 +108,52 @@ const ATTENTION_INBOX_DEFAULTS: PerPlatformKeystroke = PerPlatformKeystroke {
     linux_and_windows: "ctrl-shift-O",
 };
 
+/// Global "next waiting agent": the cockpit's `w`-jump from anywhere.
+const JUMP_TO_NEXT_WAITING_DEFAULTS: PerPlatformKeystroke = PerPlatformKeystroke {
+    mac: "ctrl-cmd-j",
+    linux_and_windows: "ctrl-shift-J",
+};
+
+/// The unscoped "New Agent…" spawn card, the app-level agent launch.
+const NEW_AGENT_SPAWN_CARD_DEFAULTS: PerPlatformKeystroke = PerPlatformKeystroke {
+    mac: "ctrl-cmd-n",
+    linux_and_windows: "ctrl-shift-N",
+};
+
+pub(crate) const JUMP_TO_NEXT_WAITING_GLOBAL_BINDING_NAME: &str =
+    "workspace:jump_to_next_waiting_global";
+pub(crate) const OPEN_ATTENTION_INBOX_BINDING_NAME: &str = "workspace:open_attention_inbox";
+
+fn jump_to_next_waiting_global_binding() -> EditableBinding {
+    EditableBinding::new(
+        JUMP_TO_NEXT_WAITING_GLOBAL_BINDING_NAME,
+        crate::t!("keybinding-desc-workspace-jump-to-next-waiting"),
+        WorkspaceAction::JumpToNextWaiting,
+    )
+    .with_context_predicate(id!("Workspace"))
+    .with_mac_key_binding(JUMP_TO_NEXT_WAITING_DEFAULTS.mac)
+    .with_linux_or_windows_key_binding(JUMP_TO_NEXT_WAITING_DEFAULTS.linux_and_windows)
+}
+
+fn new_agent_spawn_card_binding() -> EditableBinding {
+    EditableBinding::new(
+        "workspace:open_new_agent_spawn_card",
+        crate::t!("keybinding-desc-workspace-open-new-agent-spawn-card"),
+        WorkspaceAction::OpenSpawnCard {
+            registry_node_id: None,
+            host_id: None,
+            host: None,
+            project: None,
+        },
+    )
+    .with_context_predicate(id!("Workspace"))
+    .with_mac_key_binding(NEW_AGENT_SPAWN_CARD_DEFAULTS.mac)
+    .with_linux_or_windows_key_binding(NEW_AGENT_SPAWN_CARD_DEFAULTS.linux_and_windows)
+}
+
 fn attention_inbox_binding() -> EditableBinding {
     EditableBinding::new(
-        "workspace:open_attention_inbox",
+        OPEN_ATTENTION_INBOX_BINDING_NAME,
         crate::t!("keybinding-desc-workspace-open-attention-inbox"),
         WorkspaceAction::OpenAttentionInbox,
     )
@@ -163,7 +206,11 @@ pub fn init(app: &mut AppContext) {
     // `Keystroke::parse` panics under debug_assertions (keymap.rs) and the
     // binding is silently never delivered in release (the OS sends the uppercase
     // form for shift+letter).
-    app.register_editable_bindings([attention_inbox_binding()]);
+    app.register_editable_bindings([
+        attention_inbox_binding(),
+        jump_to_next_waiting_global_binding(),
+        new_agent_spawn_card_binding(),
+    ]);
     // "Stop all": interrupt every signalable agent in the fleet. Registered so it
     // is reachable by name and bindable, but with **no default key** — it is the
     // broadest destructive act in the app, and a key you can hit by accident is

@@ -87,6 +87,29 @@ struct MouseStateHandles {
     skill_manager_button: MouseStateHandle,
     cockpit_button: MouseStateHandle,
     cockpit_accounts_button: MouseStateHandle,
+    return_from_secondary_view_button: MouseStateHandle,
+}
+
+impl MouseStateHandles {
+    /// The hover state of the toolbelt button for `action`. The toolbelt's
+    /// buttons depend on the enabled views, so each button keeps its own
+    /// handle instead of taking whichever comes next in a fixed list.
+    fn for_action(&self, action: &LeftPanelAction) -> MouseStateHandle {
+        match action {
+            LeftPanelAction::ProjectExplorer => self.project_explorer_button.clone(),
+            LeftPanelAction::GlobalSearch { .. } => self.global_search_button.clone(),
+            LeftPanelAction::ZaplexDrive => self.warp_drive_button.clone(),
+            LeftPanelAction::ConversationListView => self.conversation_list_view_button.clone(),
+            LeftPanelAction::SshManager => self.ssh_manager_button.clone(),
+            LeftPanelAction::ServerFileBrowser => self.server_file_browser_button.clone(),
+            LeftPanelAction::SkillManager => self.skill_manager_button.clone(),
+            LeftPanelAction::Cockpit => self.cockpit_button.clone(),
+            LeftPanelAction::CockpitAccounts => self.cockpit_accounts_button.clone(),
+            LeftPanelAction::ReturnFromSecondaryView => {
+                self.return_from_secondary_view_button.clone()
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1496,19 +1519,6 @@ impl View for LeftPanelView {
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
         let appearance = Appearance::as_ref(app);
 
-        let mouse_state_handles = vec![
-            self.mouse_state_handles.project_explorer_button.clone(),
-            self.mouse_state_handles.global_search_button.clone(),
-            self.mouse_state_handles.warp_drive_button.clone(),
-            self.mouse_state_handles
-                .conversation_list_view_button
-                .clone(),
-            self.mouse_state_handles.ssh_manager_button.clone(),
-            self.mouse_state_handles.server_file_browser_button.clone(),
-            self.mouse_state_handles.skill_manager_button.clone(),
-            self.mouse_state_handles.cockpit_button.clone(),
-            self.mouse_state_handles.cockpit_accounts_button.clone(),
-        ];
         let sessions_attention =
             sessions_entry_shows_attention(self.active_view.get(), self.fleet_waiting > 0);
 
@@ -1519,36 +1529,36 @@ impl View for LeftPanelView {
                 Flex::row()
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_spacing(4.0)
-                    .with_children(self.toolbelt_buttons.iter().zip(&mouse_state_handles).map(
-                        |(button_config, mouse_state)| {
-                            if sessions_attention
-                                && matches!(button_config.action, LeftPanelAction::Cockpit)
-                            {
-                                // The mark is never colour alone: the tooltip
-                                // names how many agents wait.
-                                let tooltip = crate::t!(
-                                    "workspace-left-panel-cockpit-waiting",
-                                    count = (self.fleet_waiting as i64)
-                                );
-                                Self::with_attention_mark(
-                                    Self::render_button(
-                                        button_config,
-                                        mouse_state.clone(),
-                                        tooltip,
-                                        appearance,
-                                    ),
-                                    appearance,
-                                )
-                            } else {
+                    .with_children(self.toolbelt_buttons.iter().map(|button_config| {
+                        let mouse_state =
+                            self.mouse_state_handles.for_action(&button_config.action);
+                        if sessions_attention
+                            && matches!(button_config.action, LeftPanelAction::Cockpit)
+                        {
+                            // The mark is never colour alone: the tooltip
+                            // names how many agents wait.
+                            let tooltip = crate::t!(
+                                "workspace-left-panel-cockpit-waiting",
+                                count = (self.fleet_waiting as i64)
+                            );
+                            Self::with_attention_mark(
                                 Self::render_button(
                                     button_config,
                                     mouse_state.clone(),
-                                    button_config.tooltip_text.clone(),
+                                    tooltip,
                                     appearance,
-                                )
-                            }
-                        },
-                    ))
+                                ),
+                                appearance,
+                            )
+                        } else {
+                            Self::render_button(
+                                button_config,
+                                mouse_state.clone(),
+                                button_config.tooltip_text.clone(),
+                                appearance,
+                            )
+                        }
+                    }))
                     .with_main_axis_size(MainAxisSize::Min)
                     .finish(),
             )
