@@ -3205,7 +3205,7 @@ impl Workspace {
         ctx: &mut ViewContext<Self>,
     ) -> ViewHandle<CloseSessionConfirmationDialog> {
         let close_session_confirmation_dialog =
-            ctx.add_typed_action_view(|_| CloseSessionConfirmationDialog::new());
+            ctx.add_typed_action_view(CloseSessionConfirmationDialog::new);
         ctx.subscribe_to_view(
             &close_session_confirmation_dialog,
             move |me, _, event, ctx| {
@@ -3222,7 +3222,7 @@ impl Workspace {
     fn build_agent_guardrail_dialog(
         ctx: &mut ViewContext<Self>,
     ) -> ViewHandle<AgentGuardrailDialog> {
-        let agent_guardrail_dialog = ctx.add_typed_action_view(|_| AgentGuardrailDialog::new());
+        let agent_guardrail_dialog = ctx.add_typed_action_view(AgentGuardrailDialog::new);
         ctx.subscribe_to_view(&agent_guardrail_dialog, move |me, _, event, ctx| {
             me.handle_agent_guardrail_dialog_event(event, ctx);
         });
@@ -3248,7 +3248,7 @@ impl Workspace {
         ctx: &mut ViewContext<Self>,
     ) -> ViewHandle<RewindConfirmationDialog> {
         let rewind_confirmation_dialog =
-            ctx.add_typed_action_view(|_| RewindConfirmationDialog::new());
+            ctx.add_typed_action_view(RewindConfirmationDialog::new);
         ctx.subscribe_to_view(&rewind_confirmation_dialog, move |me, _, event, ctx| {
             me.handle_rewind_confirmation_dialog_event(event, ctx);
         });
@@ -24592,8 +24592,8 @@ impl Workspace {
         kind: AgentGuardrailKind,
         ctx: &mut ViewContext<Self>,
     ) {
-        self.agent_guardrail_dialog.update(ctx, |view, _| {
-            view.set_kind(kind);
+        self.agent_guardrail_dialog.update(ctx, |view, ctx| {
+            view.set_kind(kind, ctx);
         });
         self.current_workspace_state.is_agent_guardrail_dialog_open = true;
         ctx.focus(&self.agent_guardrail_dialog);

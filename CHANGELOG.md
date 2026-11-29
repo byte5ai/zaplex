@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.9.5] — 2026-11-29
+
+- Einheitliche Bestätigungsdialoge: Angeheftetes Tab schließen, Zurückspulen, Unterhaltung löschen, Agent beenden/alle anhalten und Tab-Konfiguration entfernen nutzen den gemeinsamen Dialograhmen (Abbrechen links, Bestätigen rechts, destruktive Aktionen rot, Esc/Enter); die Texte zum Löschen einer Unterhaltung und Entfernen einer Tab-Konfiguration sind übersetzt (#813).
+
 ## [1.9.4] — 2026-11-29
 
 - Bestätigungen im Verbindungen-Panel (Host/Ordner löschen, Session beenden): Esc bricht ab, Enter bestätigt; der Dialograhmen hat jetzt eine gemeinsame Knopfleiste (Abbrechen links, Bestätigen rechts, destruktive Aktionen rot) für die folgenden Dialoge (#813).

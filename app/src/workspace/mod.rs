@@ -172,6 +172,8 @@ pub fn init(app: &mut AppContext) {
     native_modal::init(app);
     lightbox_view::init(app);
     rewind_confirmation_dialog::init(app);
+    close_session_confirmation_dialog::init(app);
+    agent_guardrail_dialog::init(app);
     delete_conversation_confirmation_dialog::init(app);
     crate::tab_configs::remove_confirmation_dialog::init(app);
     hoa_onboarding::init(app);
