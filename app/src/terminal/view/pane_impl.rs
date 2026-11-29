@@ -691,7 +691,7 @@ impl TerminalView {
             && !is_long_running
         {
             ConstrainedBox::new(
-                WarpIcon::Oz
+                WarpIcon::Agent
                     .to_warpui_icon(blended_colors::text_sub(theme, theme.background()).into())
                     .finish(),
             )

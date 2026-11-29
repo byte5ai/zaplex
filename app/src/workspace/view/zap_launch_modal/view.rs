@@ -52,7 +52,7 @@ fn feature_items() -> [FeatureItem; 3] {
             }),
         },
         FeatureItem {
-            icon: Icon::Oz,
+            icon: Icon::Agent,
             title: crate::t!("zap-launch-oad-title"),
             description: crate::t!("zap-launch-oad-description"),
             inline_link: None,

@@ -102,7 +102,7 @@ fn make_item_fields<A: Action + Clone>(
             None,
         )
     } else {
-        let provider_icon = llm.provider.icon().unwrap_or(Icon::Oz);
+        let provider_icon = llm.provider.icon().unwrap_or(Icon::Agent);
         MenuItemFields::new(label).with_icon(provider_icon)
     };
 

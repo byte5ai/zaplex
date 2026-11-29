@@ -990,7 +990,7 @@ impl UseAgentToolbar {
                 crate::t!("terminal-use-agent"),
                 AgentFooterButtonTheme::new(Some(terminal_model.clone())),
             )
-            .with_icon(Icon::Oz)
+            .with_icon(Icon::Agent)
             .with_keybinding(KeystrokeSource::Fixed(USE_AGENT_KEYSTROKE.clone()), ctx)
             .with_size(button_size)
             .with_tooltip(crate::t!("terminal-use-agent-tooltip"))
@@ -1004,7 +1004,7 @@ impl UseAgentToolbar {
                 crate::t!("terminal-give-control-back-to-agent"),
                 AgentFooterButtonTheme::new(Some(terminal_model.clone())),
             )
-            .with_icon(Icon::Oz)
+            .with_icon(Icon::Agent)
             .with_keybinding(KeystrokeSource::Fixed(USE_AGENT_KEYSTROKE.clone()), ctx)
             .with_size(button_size)
             .with_tooltip(crate::t!("terminal-resume-agent-tooltip"))

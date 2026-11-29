@@ -51,7 +51,7 @@ impl ZaplexifyFooterView {
                 crate::t!("terminal-use-agent"),
                 AgentFooterButtonTheme::new(None),
             )
-            .with_icon(Icon::Oz)
+            .with_icon(Icon::Agent)
             .with_keybinding(KeystrokeSource::Fixed(USE_AGENT_KEYSTROKE.clone()), ctx)
             .with_size(button_size)
             .with_tooltip(crate::t!("terminal-use-agent-tooltip"))

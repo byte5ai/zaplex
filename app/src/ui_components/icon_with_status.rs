@@ -118,7 +118,7 @@ pub(crate) fn render_icon_with_status(
             let icon = if is_ambient {
                 WarpIcon::OzCloud
             } else {
-                WarpIcon::Oz
+                WarpIcon::Agent
             };
             let inner = ConstrainedBox::new(
                 icon.to_warpui_icon(theme.main_text_color(theme.background()))

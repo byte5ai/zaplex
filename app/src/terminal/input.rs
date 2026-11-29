@@ -410,47 +410,8 @@ pub const AI_COMMAND_SEARCH_HINT_KEY: &str = "terminal-input-ai-command-search-h
 const AGENT_MODE_AI_DISABLED_AUTODETECTION_DISABLED_HINT_KEY: &str =
     "terminal-input-run-commands-hint";
 
-// Rotating hint text options for new Agent Mode conversations
-const AGENT_MODE_HINT_KEYS: &[&str] = &[
-    "terminal-input-agent-hint-deploy-react-vercel",
-    "terminal-input-agent-hint-debug-python-ci",
-    "terminal-input-agent-hint-setup-microservice",
-    "terminal-input-agent-hint-fix-node-memory-leak",
-    "terminal-input-agent-hint-backup-postgres",
-    "terminal-input-agent-hint-migrate-mysql-postgres",
-    "terminal-input-agent-hint-monitor-aws",
-    "terminal-input-agent-hint-build-fastapi",
-    "terminal-input-agent-hint-optimize-sql",
-    "terminal-input-agent-hint-github-actions",
-    "terminal-input-agent-hint-redis-cache",
-    "terminal-input-agent-hint-kubernetes-pods",
-    "terminal-input-agent-hint-bigquery-pipeline",
-    "terminal-input-agent-hint-ssl-https",
-    "terminal-input-agent-hint-refactor-legacy-code",
-    "terminal-input-agent-hint-unit-tests",
-    "terminal-input-agent-hint-elk-logs",
-    "terminal-input-agent-hint-oauth-express",
-    "terminal-input-agent-hint-optimize-docker",
-    "terminal-input-agent-hint-ab-testing",
-];
-
-fn get_agent_mode_new_conversation_hint_key() -> &'static str {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static HINT_INDEX: AtomicUsize = AtomicUsize::new(0);
-
-    let index = HINT_INDEX.fetch_add(1, Ordering::Relaxed) % AGENT_MODE_HINT_KEYS.len();
-    AGENT_MODE_HINT_KEYS[index]
-}
-
-fn get_stable_agent_mode_hint_key(cached_hint: &mut Option<&'static str>) -> &'static str {
-    if let Some(key) = cached_hint {
-        key
-    } else {
-        let new_key = get_agent_mode_new_conversation_hint_key();
-        *cached_hint = Some(new_key);
-        new_key
-    }
-}
+/// Hint for an empty input that can run a command or start an agent conversation.
+const AGENT_MODE_NEW_CONVERSATION_HINT_KEY: &str = "terminal-input-agent-hint";
 
 fn translate_input_key(key: &'static str) -> String {
     crate::i18n::t_or(key, key)
@@ -1609,8 +1570,6 @@ pub struct Input {
     #[cfg(feature = "local_fs")]
     conn: Option<Arc<Mutex<SqliteConnection>>>,
 
-    /// Cached hint key to ensure it remains stable during shell initialization hooks.
-    cached_agent_mode_hint_key: Option<&'static str>,
 
     attachment_chips: Vec<AttachmentChip>,
 
@@ -3245,7 +3204,6 @@ impl Input {
             rewind_menu_view,
             inline_history_menu_view,
             inline_terminal_menu_positioner,
-            cached_agent_mode_hint_key: None,
             is_editor_empty_on_last_edit: is_editor_empty,
             weak_view_handle: ctx.handle(),
             agent_status_view,
@@ -5148,13 +5106,10 @@ impl Input {
             input_model.should_run_input_autodetection(app),
         ) {
             (InputType::Shell, false) => AGENT_MODE_AI_DISABLED_AUTODETECTION_DISABLED_HINT_KEY,
-            (InputType::Shell, true) => {
-                // Ensure hint text is cached for new conversations
-                get_stable_agent_mode_hint_key(&mut self.cached_agent_mode_hint_key)
-            }
+            (InputType::Shell, true) => AGENT_MODE_NEW_CONVERSATION_HINT_KEY,
             (InputType::AI, _) => {
                 // Follow the `agent_indicator` pattern (see `app/src/tab.rs`):
-                //  * `None` (no conversation, empty, passive, or untitled) => new conversation => "Zaplex anything"
+                //  * `None` (no conversation, empty, passive, or untitled) => new conversation => "Run a command or ask an agent"
                 //  * `InProgress`                                           => agent running    => "Steer"
                 //  * Any other status                                       => finished         => "Ask a follow up"
                 match self
@@ -5176,10 +5131,7 @@ impl Input {
                             AGENT_MODE_AI_ENABLED_FOLLOW_UP_HINT_KEY_CLASSIC
                         }
                     }
-                    None => {
-                        // Ensure hint text is cached for new conversations
-                        get_stable_agent_mode_hint_key(&mut self.cached_agent_mode_hint_key)
-                    }
+                    None => AGENT_MODE_NEW_CONVERSATION_HINT_KEY,
                 }
             }
         };
@@ -5551,10 +5503,6 @@ impl Input {
         });
     }
 
-    /// Clear the cached hint text to generate a new one on next render
-    pub fn clear_cached_hint_text(&mut self) {
-        self.cached_agent_mode_hint_key = None;
-    }
     fn cli_agent_rich_input_hint_text(&self, ctx: &ViewContext<Self>) -> Cow<'static, str> {
         if self.is_locked_in_shell_mode(ctx) {
             return Cow::Owned(translate_input_key(
@@ -7457,7 +7405,6 @@ impl Input {
     }
 
     pub fn clear_buffer_and_reset_undo_stack(&mut self, ctx: &mut ViewContext<Self>) {
-        self.clear_cached_hint_text();
         self.editor.update(ctx, |view, ctx| {
             view.clear_buffer_and_reset_undo_stack(ctx);
         });

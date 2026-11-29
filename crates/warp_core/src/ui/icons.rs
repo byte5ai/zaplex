@@ -288,7 +288,8 @@ pub enum Icon {
     AntigravityLogo,
     GrokLogo,
     NLD,
-    Oz,
+    /// A coding agent (Zaplex's generic agent mark).
+    Agent,
     OzCloud,
     Conversation,
     Prompt,
@@ -606,7 +607,7 @@ impl From<Icon> for &'static str {
             Icon::AntigravityLogo => "bundled/svg/antigravity.svg",
             Icon::GrokLogo => "bundled/png/grok.png",
             Icon::NLD => "bundled/svg/nld.svg",
-            Icon::Oz => "bundled/svg/oz.svg",
+            Icon::Agent => "bundled/svg/agent.svg",
             Icon::OzCloud => "bundled/svg/oz-cloud.svg",
             Icon::Conversation => "bundled/svg/conversation.svg",
             Icon::Prompt => "bundled/svg/prompt.svg",
