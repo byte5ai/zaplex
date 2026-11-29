@@ -130,3 +130,37 @@ fn accounts_header_shows_count_and_a_cost_free_all_accounts_control() {
         None
     );
 }
+
+#[test]
+fn up_and_down_walk_between_the_overview_control_and_the_cards() {
+    let keys = vec!["a".to_string(), "b".to_string()];
+    assert_eq!(
+        account_cursor_step(&keys, None, true).as_deref(),
+        Some("a"),
+        "Down from the control enters the first card"
+    );
+    assert_eq!(
+        account_cursor_step(&keys, Some("a"), true).as_deref(),
+        Some("b")
+    );
+    assert_eq!(
+        account_cursor_step(&keys, Some("b"), true).as_deref(),
+        Some("b"),
+        "the last card stays put"
+    );
+    assert_eq!(
+        account_cursor_step(&keys, Some("b"), false).as_deref(),
+        Some("a")
+    );
+    assert_eq!(
+        account_cursor_step(&keys, Some("a"), false),
+        None,
+        "Up from the first card returns to the control"
+    );
+    assert_eq!(account_cursor_step(&keys, None, false), None);
+    assert_eq!(
+        account_cursor_step(&keys, Some("removed"), true).as_deref(),
+        Some("a")
+    );
+    assert_eq!(account_cursor_step(&[], None, true), None);
+}

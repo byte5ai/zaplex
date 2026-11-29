@@ -13,8 +13,9 @@ use warpui::elements::{
     ChildView, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
     CornerRadius, CrossAxisAlignment, DispatchEventResult, Element, EventHandler,
     Fill as ElementFill, Flex, Hoverable, MainAxisSize, MouseStateHandle, ParentElement, Radius,
-    ScrollbarWidth, Shrinkable, Text,
+    SavePosition, ScrollTarget, ScrollToPositionMode, ScrollbarWidth, Shrinkable, Text,
 };
+use warpui::keymap::FixedBinding;
 use warpui::{
     accessibility::{AccessibilityContent, WarpA11yRole},
     AppContext, BlurContext, Entity, FocusContext, SingletonEntity, TypedActionView, View,
@@ -200,6 +201,58 @@ pub struct CockpitAccountsPanel {
     /// empty placeholder). A **stable** handle: `Hoverable` tracks mouse-down in
     /// it, so a fresh one each render would drop the click.
     rescan_btn: MouseStateHandle,
+    /// Keyboard cursor over the account cards (account `key`); `None` while
+    /// the „Alle Konten" control above them holds the focus.
+    card_cursor: Option<String>,
+    /// Whether the card list itself (not the control) holds keyboard focus.
+    cards_focused: bool,
+}
+
+pub fn init(app: &mut AppContext) {
+    use warpui::keymap::macros::*;
+
+    // Up/Down also work while the „Alle Konten" control is focused, so they
+    // live in a context the panel always sets; Enter/Space only while a card
+    // holds the cursor, so the control keeps its own activation keys.
+    app.register_fixed_bindings([
+        FixedBinding::new(
+            "up",
+            CockpitAccountsPanelAction::CursorPrevious,
+            id!(CockpitAccountsPanel::ui_name()),
+        ),
+        FixedBinding::new(
+            "down",
+            CockpitAccountsPanelAction::CursorNext,
+            id!(CockpitAccountsPanel::ui_name()),
+        ),
+        FixedBinding::new(
+            "enter",
+            CockpitAccountsPanelAction::OpenCursorAccount,
+            id!("CockpitAccountCards"),
+        ),
+        FixedBinding::new(
+            "space",
+            CockpitAccountsPanelAction::OpenCursorAccount,
+            id!("CockpitAccountCards"),
+        ),
+    ]);
+}
+
+/// The cursor after Up/Down: Down from the control enters the first card,
+/// Up from the first card returns to the control (`None`); both ends clamp.
+fn account_cursor_step(keys: &[String], cursor: Option<&str>, forward: bool) -> Option<String> {
+    let index = cursor.and_then(|cursor| keys.iter().position(|key| key == cursor));
+    let next = match (index, forward) {
+        (None, true) => Some(0),
+        (None, false) | (Some(0), false) => None,
+        (Some(index), true) => Some((index + 1).min(keys.len().saturating_sub(1))),
+        (Some(index), false) => Some(index - 1),
+    };
+    next.and_then(|index| keys.get(index).cloned())
+}
+
+fn card_position_id(key: &str) -> String {
+    format!("cockpit-account-card:{key}")
 }
 
 impl CockpitAccountsPanel {
@@ -228,6 +281,8 @@ impl CockpitAccountsPanel {
             identity_tooltip_states: HashMap::new(),
             fleet_overview_button,
             rescan_btn: MouseStateHandle::default(),
+            card_cursor: None,
+            cards_focused: false,
         };
         me.sync_card_states(ctx);
         me
@@ -436,12 +491,15 @@ impl CockpitAccountsPanel {
             .cloned()
             .unwrap_or_default();
         let key = acct.account.key.clone();
-        Hoverable::new(handle, move |mouse| {
+        let is_cursor = self.cards_focused && self.card_cursor.as_deref() == Some(key.as_str());
+        let card = Hoverable::new(handle, move |mouse| {
             let mut c = Container::new(col_el)
                 .with_uniform_padding(CARD_PADDING)
                 .with_margin_bottom(CARD_SPACING)
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(BLOCK_RADIUS)));
-            if is_selected {
+            if is_cursor {
+                c = c.with_background(internal_colors::fg_overlay_3(theme));
+            } else if is_selected {
                 c = c.with_background(internal_colors::fg_overlay_2(theme));
             } else if mouse.is_hovered() {
                 c = c.with_background(internal_colors::fg_overlay_1(theme));
@@ -452,7 +510,34 @@ impl CockpitAccountsPanel {
         .on_click(move |ctx, _, _| {
             ctx.dispatch_typed_action(CockpitAccountsPanelAction::SelectAccount(key.clone()))
         })
-        .finish()
+        .finish();
+        SavePosition::new(card, &card_position_id(&acct.account.key)).finish()
+    }
+
+    fn move_card_cursor(&mut self, forward: bool, ctx: &mut ViewContext<Self>) {
+        let keys: Vec<String> = CockpitModel::as_ref(ctx)
+            .snapshot()
+            .accounts
+            .iter()
+            .map(|acct| acct.account.key.clone())
+            .collect();
+        let next = account_cursor_step(&keys, self.card_cursor.as_deref(), forward);
+        match next {
+            Some(key) => {
+                self.scroll_state.scroll_to_position(ScrollTarget {
+                    position_id: card_position_id(&key),
+                    mode: ScrollToPositionMode::FullyIntoView,
+                });
+                self.card_cursor = Some(key);
+                ctx.focus_self();
+            }
+            None if !keys.is_empty() => {
+                self.card_cursor = None;
+                ctx.focus(&self.fleet_overview_button);
+            }
+            None => {}
+        }
+        ctx.notify();
     }
 
     /// The „KI-KONTEN" header: label, account count and the „Alle Konten"
@@ -482,10 +567,31 @@ impl View for CockpitAccountsPanel {
     }
 
     fn on_focus(&mut self, focus_ctx: &FocusContext, ctx: &mut ViewContext<Self>) {
-        if focus_ctx.is_self_focused() && !CockpitModel::as_ref(ctx).snapshot().accounts.is_empty()
-        {
+        if !focus_ctx.is_self_focused() {
+            return;
+        }
+        if self.card_cursor.is_some() {
+            self.cards_focused = true;
+            ctx.notify();
+        } else if !CockpitModel::as_ref(ctx).snapshot().accounts.is_empty() {
             ctx.focus(&self.fleet_overview_button);
         }
+    }
+
+    fn on_blur(&mut self, blur_ctx: &BlurContext, ctx: &mut ViewContext<Self>) {
+        if blur_ctx.is_self_blurred() {
+            self.cards_focused = false;
+            self.card_cursor = None;
+            ctx.notify();
+        }
+    }
+
+    fn keymap_context(&self, _ctx: &AppContext) -> warpui::keymap::Context {
+        let mut context = Self::default_keymap_context();
+        if self.cards_focused {
+            context.set.insert("CockpitAccountCards");
+        }
+        context
     }
 
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
@@ -609,6 +715,10 @@ pub enum CockpitAccountsPanelAction {
     /// Re-run the account scan — the retry on the loading/scan-failed/empty
     /// placeholder.
     Rescan,
+    CursorPrevious,
+    CursorNext,
+    /// Enter/Space on a card: the same as clicking it.
+    OpenCursorAccount,
 }
 
 impl TypedActionView for CockpitAccountsPanel {
@@ -631,6 +741,13 @@ impl TypedActionView for CockpitAccountsPanel {
             }
             CockpitAccountsPanelAction::Rescan => {
                 CockpitModel::handle(ctx).update(ctx, |model, ctx| model.rescan(ctx));
+            }
+            CockpitAccountsPanelAction::CursorPrevious => self.move_card_cursor(false, ctx),
+            CockpitAccountsPanelAction::CursorNext => self.move_card_cursor(true, ctx),
+            CockpitAccountsPanelAction::OpenCursorAccount => {
+                if let Some(key) = self.card_cursor.clone() {
+                    self.handle_action(&CockpitAccountsPanelAction::SelectAccount(key), ctx);
+                }
             }
         }
     }

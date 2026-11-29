@@ -1543,6 +1543,7 @@ fn initialize_app(
     drive::index::init(ctx);
     ssh_manager::panel::init(ctx);
     cockpit::panel::init(ctx);
+    cockpit::accounts_panel::init(ctx);
     ai_assistant::panel::init(ctx);
     // Zaplex Wave 7-2: `settings_view::update_environment_form::init` removed together with cloud ambient agent
     // main subsystem.
