@@ -422,11 +422,6 @@ mod tests {
         do_test_upload_creates_new_gist(SyncPlatform::GitHub).await;
     }
 
-    #[tokio::test(flavor = "multi_thread")]
-    async fn test_upload_creates_new_gist_gitee() {
-        do_test_upload_creates_new_gist(SyncPlatform::Gitee).await;
-    }
-
     async fn do_test_upload_creates_new_gist(platform: SyncPlatform) {
         let mock = MockGistOps::new(None, "");
         let engine = SyncEngine::with_client(mock);
@@ -444,11 +439,6 @@ mod tests {
         do_test_upload_updates_existing_gist(SyncPlatform::GitHub).await;
     }
 
-    #[tokio::test(flavor = "multi_thread")]
-    async fn test_upload_updates_existing_gist_gitee() {
-        do_test_upload_updates_existing_gist(SyncPlatform::Gitee).await;
-    }
-
     async fn do_test_upload_updates_existing_gist(platform: SyncPlatform) {
         let mock = MockGistOps::new(Some("gist123".to_string()), &make_sync_data_json(0));
         let engine = SyncEngine::with_client(mock);
@@ -462,11 +452,6 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn test_upload_detects_conflict() {
         do_test_upload_detects_conflict(SyncPlatform::GitHub).await;
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn test_upload_detects_conflict_gitee() {
-        do_test_upload_detects_conflict(SyncPlatform::Gitee).await;
     }
 
     async fn do_test_upload_detects_conflict(platform: SyncPlatform) {
@@ -483,11 +468,6 @@ mod tests {
         do_test_download_already_up_to_date(SyncPlatform::GitHub).await;
     }
 
-    #[tokio::test(flavor = "multi_thread")]
-    async fn test_download_already_up_to_date_gitee() {
-        do_test_download_already_up_to_date(SyncPlatform::Gitee).await;
-    }
-
     async fn do_test_download_already_up_to_date(platform: SyncPlatform) {
         let mock = MockGistOps::new(Some("gist123".to_string()), &make_sync_data_json(1));
         let engine = SyncEngine::with_client(mock);
@@ -500,11 +480,6 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn test_download_succeeds() {
         do_test_download_succeeds(SyncPlatform::GitHub).await;
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn test_download_succeeds_gitee() {
-        do_test_download_succeeds(SyncPlatform::Gitee).await;
     }
 
     async fn do_test_download_succeeds(platform: SyncPlatform) {
@@ -520,11 +495,6 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn test_download_gist_not_found() {
         do_test_download_gist_not_found(SyncPlatform::GitHub).await;
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn test_download_gist_not_found_gitee() {
-        do_test_download_gist_not_found(SyncPlatform::Gitee).await;
     }
 
     async fn do_test_download_gist_not_found(platform: SyncPlatform) {

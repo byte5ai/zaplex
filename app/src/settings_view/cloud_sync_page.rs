@@ -29,10 +29,9 @@ use crate::editor::{EditorView, SingleLineEditorOptions, TextOptions};
 use crate::settings::CloudSyncSettings;
 use crate::settings::SyncPlatformSetting;
 use crate::settings::{
-    CloudSyncTokenStore, GITEE_TOKEN_KEY, GITHUB_TOKEN_KEY, SSH_SYNC_SECRET_KEY,
+    CloudSyncTokenStore, GITHUB_TOKEN_KEY, SSH_SYNC_SECRET_KEY,
 };
 use crate::ssh_manager::{SshTreeChangedEvent, SshTreeChangedNotifier};
-use crate::view_components::dropdown::{Dropdown, DropdownItem};
 
 use warp_ssh_manager::{DbVersionStore, SshSyncProvider, SyncMetaRepository, with_conn};
 use zap_sync::{GistClient, SyncEngine, SyncPlatform, SyncResult};
@@ -83,8 +82,6 @@ enum SyncState {
 /// Cloud sync settings page actions.
 #[derive(Debug, Clone)]
 pub enum CloudSyncPageAction {
-    /// Switch sync platform.
-    SetPlatform(SyncPlatformSetting),
     /// Save token for current platform.
     SaveToken,
     /// Clear token for current platform.
@@ -93,7 +90,7 @@ pub enum CloudSyncPageAction {
     SaveSyncSecret,
     /// Clear the SSH sync encryption passphrase.
     ClearSyncSecret,
-    /// Token validation complete. platform/token captured at SaveToken time to avoid race with SetPlatform.
+    /// Token validation complete. platform/token captured at SaveToken time.
     TokenValidated {
         platform_setting: SyncPlatformSetting,
         token: String,
@@ -128,7 +125,6 @@ pub enum CloudSyncPageAction {
 /// Cloud sync settings page view.
 pub struct CloudSyncPageView {
     page: PageType<Self>,
-    platform_dropdown: ViewHandle<Dropdown<CloudSyncPageAction>>,
     token_editor: ViewHandle<EditorView>,
     sync_secret_editor: ViewHandle<EditorView>,
     save_state: MouseStateHandle,
@@ -192,22 +188,11 @@ fn build_token_editor(
     })
 }
 
-/// Sync dropdown selection state from CloudSyncSettings.
-fn sync_from_settings(me: &mut CloudSyncPageView, ctx: &mut ViewContext<CloudSyncPageView>) {
-    let platform = *CloudSyncSettings::as_ref(ctx).sync_platform.value();
-
-    let label = platform.label().to_string();
-    me.platform_dropdown.update(ctx, |dropdown, ctx| {
-        dropdown.set_selected_by_name(&label, ctx);
-    });
-}
-
 /// Load token for current platform from CloudSyncTokenStore into editor.
 fn load_token_from_store(me: &mut CloudSyncPageView, ctx: &mut ViewContext<CloudSyncPageView>) {
     let platform = *CloudSyncSettings::as_ref(ctx).sync_platform.value();
     let key = match platform {
         SyncPlatformSetting::GitHub => GITHUB_TOKEN_KEY,
-        SyncPlatformSetting::Gitee => GITEE_TOKEN_KEY,
     };
     let token = CloudSyncTokenStore::as_ref(ctx)
         .get(key)
@@ -252,7 +237,6 @@ fn load_sync_secret_from_store(
 fn token_for_platform(ctx: &AppContext, platform: SyncPlatform) -> String {
     let key = match platform {
         SyncPlatform::GitHub => GITHUB_TOKEN_KEY,
-        SyncPlatform::Gitee => GITEE_TOKEN_KEY,
     };
     CloudSyncTokenStore::as_ref(ctx)
         .get(key)
@@ -263,23 +247,6 @@ fn token_for_platform(ctx: &AppContext, platform: SyncPlatform) -> String {
 impl CloudSyncPageView {
     /// Create cloud sync settings page.
     pub fn new(ctx: &mut ViewContext<Self>) -> Self {
-        let platform_dropdown = ctx.add_typed_action_view(Dropdown::<CloudSyncPageAction>::new);
-        platform_dropdown.update(ctx, |dropdown, ctx| {
-            dropdown.set_items(
-                vec![
-                    DropdownItem::new(
-                        SyncPlatformSetting::GitHub.label(),
-                        CloudSyncPageAction::SetPlatform(SyncPlatformSetting::GitHub),
-                    ),
-                    DropdownItem::new(
-                        SyncPlatformSetting::Gitee.label(),
-                        CloudSyncPageAction::SetPlatform(SyncPlatformSetting::Gitee),
-                    ),
-                ],
-                ctx,
-            );
-        });
-
         let token_editor =
             build_token_editor(ctx, &crate::t!("settings-cloud-sync-token-placeholder"));
         let sync_secret_editor =
@@ -287,15 +254,13 @@ impl CloudSyncPageView {
 
         ctx.subscribe_to_model(
             &CloudSyncSettings::handle(ctx),
-            |me: &mut Self, _, _, ctx| {
-                sync_from_settings(me, ctx);
+            |_: &mut Self, _, _, ctx| {
                 ctx.notify();
             },
         );
 
         let mut me = Self {
             page: PageType::new_monolith(CloudSyncPageWidget, None, false),
-            platform_dropdown,
             token_editor,
             sync_secret_editor,
             save_state: MouseStateHandle::default(),
@@ -348,7 +313,6 @@ impl CloudSyncPageView {
                 let platform = *CloudSyncSettings::as_ref(ctx).sync_platform.value();
                 let key = match platform {
                     SyncPlatformSetting::GitHub => GITHUB_TOKEN_KEY,
-                    SyncPlatformSetting::Gitee => GITEE_TOKEN_KEY,
                 };
                 let token = CloudSyncTokenStore::as_ref(ctx)
                     .get(key)
@@ -423,7 +387,6 @@ impl CloudSyncPageView {
                 }
             }
         }
-        sync_from_settings(&mut me, ctx);
         load_token_from_store(&mut me, ctx);
         load_sync_secret_from_store(&mut me, ctx);
         me
@@ -891,15 +854,6 @@ impl TypedActionView for CloudSyncPageView {
 
     fn handle_action(&mut self, action: &Self::Action, ctx: &mut ViewContext<Self>) {
         match action {
-            CloudSyncPageAction::SetPlatform(platform) => {
-                let platform = *platform;
-                self.sync_state = SyncState::Idle;
-                CloudSyncSettings::handle(ctx).update(ctx, |settings, ctx| {
-                    let _ = settings.sync_platform.set_value(platform, ctx);
-                });
-                load_token_from_store(self, ctx);
-                ctx.notify();
-            }
             CloudSyncPageAction::SaveToken => {
                 let value = self.token_editor.as_ref(ctx).buffer_text(ctx);
                 let platform_setting = *CloudSyncSettings::as_ref(ctx).sync_platform.value();
@@ -946,7 +900,6 @@ impl TypedActionView for CloudSyncPageView {
                         // Write to keychain using platform/token captured at dispatch time, not current context.
                         let key = match platform_setting {
                             SyncPlatformSetting::GitHub => GITHUB_TOKEN_KEY,
-                            SyncPlatformSetting::Gitee => GITEE_TOKEN_KEY,
                         };
                         CloudSyncTokenStore::handle(ctx).update(
                             ctx,
@@ -974,7 +927,6 @@ impl TypedActionView for CloudSyncPageView {
                 let platform = *CloudSyncSettings::as_ref(ctx).sync_platform.value();
                 let key = match platform {
                     SyncPlatformSetting::GitHub => GITHUB_TOKEN_KEY,
-                    SyncPlatformSetting::Gitee => GITEE_TOKEN_KEY,
                 };
                 CloudSyncTokenStore::handle(ctx).update(
                     ctx,
@@ -1221,7 +1173,7 @@ impl SettingsWidget for CloudSyncPageWidget {
     type View = CloudSyncPageView;
 
     fn search_terms(&self) -> &str {
-        "cloud sync gist github gitee backup token upload download"
+        "cloud sync gist github backup token upload download"
     }
 
     fn render(
@@ -1254,19 +1206,6 @@ impl SettingsWidget for CloudSyncPageWidget {
             .with_margin_top(8.)
             .finish(),
         );
-
-        // Platform selection dropdown.
-
-        let dropdown_element = warpui::elements::ChildView::new(&view.platform_dropdown).finish();
-        content.add_child(render_body_item::<CloudSyncPageAction>(
-            crate::t!("settings-cloud-sync-platform-label"),
-            None::<AdditionalInfo<CloudSyncPageAction>>,
-            LocalOnlyIconState::Hidden,
-            ToggleState::Enabled,
-            appearance,
-            dropdown_element,
-            Some(crate::t!("settings-cloud-sync-platform-description")),
-        ));
 
         // Token editor — use text_input component for consistent borders and layout constraints.
         let editor_element = appearance

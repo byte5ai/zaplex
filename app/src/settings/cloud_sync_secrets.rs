@@ -17,7 +17,6 @@ const SECURE_STORAGE_KEY: &str = "CloudSyncTokens";
 
 /// Keys for platform tokens in HashMap
 pub const GITHUB_TOKEN_KEY: &str = "github_token";
-pub const GITEE_TOKEN_KEY: &str = "gitee_token";
 /// User-chosen passphrase that encrypts SSH sync payloads independently of transport tokens.
 pub const SSH_SYNC_SECRET_KEY: &str = "ssh_sync_secret";
 
@@ -125,13 +124,13 @@ mod tests {
     }
 
     #[test]
-    fn test_get_both_platforms() {
+    fn test_get_returns_each_stored_secret() {
         let mut map = HashMap::new();
         map.insert(GITHUB_TOKEN_KEY.to_string(), "ghp_abc".to_string());
-        map.insert(GITEE_TOKEN_KEY.to_string(), "gitee_xyz".to_string());
+        map.insert(SSH_SYNC_SECRET_KEY.to_string(), "passphrase".to_string());
         let store = make_store(map);
         assert_eq!(store.get(GITHUB_TOKEN_KEY), Some("ghp_abc"));
-        assert_eq!(store.get(GITEE_TOKEN_KEY), Some("gitee_xyz"));
+        assert_eq!(store.get(SSH_SYNC_SECRET_KEY), Some("passphrase"));
     }
 
     #[test]
@@ -168,7 +167,7 @@ mod tests {
     fn test_serialization_roundtrip() {
         let mut map = HashMap::new();
         map.insert(GITHUB_TOKEN_KEY.to_string(), "ghp_abc".to_string());
-        map.insert(GITEE_TOKEN_KEY.to_string(), "gitee_xyz".to_string());
+        map.insert(SSH_SYNC_SECRET_KEY.to_string(), "passphrase".to_string());
         let json = serde_json::to_string(&map).unwrap();
         let parsed: HashMap<String, String> = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed, map);
@@ -211,7 +210,6 @@ mod tests {
     #[test]
     fn test_platform_key_constants() {
         assert_eq!(GITHUB_TOKEN_KEY, "github_token");
-        assert_eq!(GITEE_TOKEN_KEY, "gitee_token");
     }
 
     #[test]

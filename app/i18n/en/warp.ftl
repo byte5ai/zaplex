@@ -973,10 +973,8 @@ settings-network-test-failed-http = ❌ Connection failed: {$error}
 
 # --- ANCHOR-SUB-CLOUD-SYNC (agent-settings-cloud-sync) ---
 # Cloud Sync settings page
-settings-cloud-sync-description = Configure cloud synchronization via GitHub Gist or Gitee Gist. Your settings will be encrypted and stored as a secret Gist.
+settings-cloud-sync-description = Configure cloud synchronization via GitHub Gist. Your settings will be encrypted and stored as a secret Gist.
 settings-cloud-sync-scope-note = Currently syncing SSH managed server configurations only.
-settings-cloud-sync-platform-label = Sync Platform
-settings-cloud-sync-platform-description = Select the cloud service for synchronization
 settings-cloud-sync-token-label = Access Token
 settings-cloud-sync-token-description = Personal access token with gist scope
 settings-cloud-sync-token-placeholder = Enter access token...

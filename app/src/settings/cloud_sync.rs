@@ -18,7 +18,6 @@ use settings::{macros::define_settings_group, SupportedPlatforms, SyncToCloud};
 pub enum SyncPlatformSetting {
     #[default]
     GitHub,
-    Gitee,
 }
 
 impl SyncPlatformSetting {
@@ -26,7 +25,6 @@ impl SyncPlatformSetting {
     pub fn to_sync_platform(self) -> zap_sync::SyncPlatform {
         match self {
             Self::GitHub => zap_sync::SyncPlatform::GitHub,
-            Self::Gitee => zap_sync::SyncPlatform::Gitee,
         }
     }
 
@@ -34,7 +32,6 @@ impl SyncPlatformSetting {
     pub fn label(self) -> &'static str {
         match self {
             Self::GitHub => "GitHub",
-            Self::Gitee => "Gitee",
         }
     }
 }
@@ -80,15 +77,10 @@ mod tests {
             SyncPlatformSetting::GitHub.to_sync_platform(),
             zap_sync::SyncPlatform::GitHub
         );
-        assert_eq!(
-            SyncPlatformSetting::Gitee.to_sync_platform(),
-            zap_sync::SyncPlatform::Gitee
-        );
     }
 
     #[test]
     fn test_sync_platform_display() {
         assert_eq!(format!("{}", SyncPlatformSetting::GitHub), "GitHub");
-        assert_eq!(format!("{}", SyncPlatformSetting::Gitee), "Gitee");
     }
 }

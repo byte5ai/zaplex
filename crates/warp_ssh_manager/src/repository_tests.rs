@@ -291,7 +291,7 @@ fn sync_version_overflow_is_reported_without_mutation() {
 #[test]
 fn sync_meta_update_overwrites_previous() {
     let mut conn = setup_in_memory();
-    SyncMetaRepository::update_sync_meta(&mut conn, "t1", "gitee").unwrap();
+    SyncMetaRepository::update_sync_meta(&mut conn, "t1", "previous-platform").unwrap();
     SyncMetaRepository::update_sync_meta(&mut conn, "t2", "github").unwrap();
     assert_eq!(
         SyncMetaRepository::get_last_sync_time(&mut conn).unwrap(),
