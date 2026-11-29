@@ -49,10 +49,11 @@ fn style_has_no_unused_session_metric_width_contract() {
 }
 
 #[test]
-fn provider_marks_are_distinct_and_never_the_accent_or_attention_role() {
+fn provider_marks_are_distinct_and_never_the_accent_attention_or_nearly_full_role() {
     let appearance = Appearance::mock();
     let accent = appearance.theme().accent().into_solid();
     let attention = attention_coloru(&appearance);
+    let nearly_full = utilisation_coloru(NEARLY_FULL, &appearance);
     let claude = provider_mark_coloru(Provider::Claude, &appearance);
     let codex = provider_mark_coloru(Provider::Codex, &appearance);
     let antigravity = provider_mark_coloru(Provider::Antigravity, &appearance);
@@ -63,6 +64,9 @@ fn provider_marks_are_distinct_and_never_the_accent_or_attention_role() {
     for mark in [claude, codex, antigravity] {
         assert_ne!(mark, accent);
         assert_ne!(mark, attention);
+        // The Claude card sits next to its usage meters; its mark must not read
+        // as the "nearly full" warning.
+        assert_ne!(mark, nearly_full);
     }
     assert_ne!(
         provider_icon(Provider::Claude),

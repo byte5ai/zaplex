@@ -22,7 +22,7 @@
 
 use pathfinder_color::ColorU;
 use warp_core::ui::appearance::Appearance;
-use warp_core::ui::color::coloru_with_opacity;
+use warp_core::ui::color::{blend::Blend, coloru_with_opacity};
 use warp_core::ui::theme::color::internal_colors;
 use warp_core::ui::theme::Fill;
 use warpui::elements::{
@@ -168,14 +168,18 @@ pub fn provider_icon(provider: Provider) -> icons::Icon {
 }
 
 /// The provider's mark color, from the theme's ANSI roles softened toward the
-/// foreground (`ansi_fg_*`): Claude warm red, Codex blue, Antigravity magenta.
-/// Deliberately neither the accent nor the yellow/amber attention role, and
-/// distinct per provider, so cards tell providers apart at a glance in every
-/// theme without a hardcoded product color.
+/// foreground (`ansi_fg_*`): Claude clay, Codex blue, Antigravity magenta.
+/// Deliberately neither the accent nor the yellow/amber attention role nor the
+/// red of the 85 % usage meter, and distinct per provider, so cards tell
+/// providers apart at a glance in every theme without a hardcoded product
+/// color. Claude's clay is the theme red and yellow mixed half and half, the
+/// hue of the approved palette in `docs/ui/premium-workspace.html`.
 pub fn provider_mark_coloru(provider: Provider, appearance: &Appearance) -> ColorU {
     let theme = appearance.theme();
     match provider {
-        Provider::Claude => theme.ansi_fg_red(),
+        Provider::Claude => theme
+            .ansi_fg_red()
+            .blend(&coloru_with_opacity(theme.ansi_fg_yellow(), 50)),
         Provider::Codex => theme.ansi_fg_blue(),
         Provider::Antigravity => theme.ansi_fg_magenta(),
     }
