@@ -27,7 +27,8 @@ use warp_core::ui::theme::{phenomenon::PhenomenonStyle, Fill};
 use warpui::elements::{
     ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container, CornerRadius,
     CrossAxisAlignment, Element, Fill as ElementFill, Flex, Hoverable, MainAxisSize,
-    MouseStateHandle, ParentElement, Radius, ScrollbarWidth, Shrinkable, Text,
+    MouseStateHandle, ParentElement, Radius, SavePosition, ScrollTarget, ScrollToPositionMode,
+    ScrollbarWidth, Shrinkable, Text,
 };
 use warpui::fonts::FamilyId;
 use warpui::keymap::FixedBinding;
@@ -35,7 +36,7 @@ use warpui::platform::Cursor;
 use warpui::{
     AppContext, Entity, SingletonEntity as _, TypedActionView, View, ViewContext, ViewHandle,
 };
-use zaplex_cockpit::session_key;
+use zaplex_cockpit::{session_key, FleetTree};
 
 use crate::appearance::Appearance;
 use crate::cockpit::model::{CockpitEvent, CockpitModel};
@@ -49,16 +50,90 @@ const MODAL_MAX_LIST_HEIGHT: f32 = 420.;
 pub fn init(app: &mut AppContext) {
     use warpui::keymap::macros::*;
 
-    app.register_fixed_bindings([FixedBinding::new(
-        "escape",
-        AttentionInboxAction::Close,
-        id!(AttentionInbox::ui_name()),
-    )]);
+    app.register_fixed_bindings([
+        FixedBinding::new(
+            "escape",
+            AttentionInboxAction::Close,
+            id!(AttentionInbox::ui_name()),
+        ),
+        FixedBinding::new(
+            "up",
+            AttentionInboxAction::SelectPrevious,
+            id!(AttentionInbox::ui_name()),
+        ),
+        FixedBinding::new(
+            "down",
+            AttentionInboxAction::SelectNext,
+            id!(AttentionInbox::ui_name()),
+        ),
+        FixedBinding::new(
+            "enter",
+            AttentionInboxAction::OpenSelected,
+            id!(AttentionInbox::ui_name()),
+        ),
+    ]);
 }
 
 #[derive(Clone, Debug)]
 pub enum AttentionInboxAction {
     Close,
+    SelectPrevious,
+    SelectNext,
+    /// Enter: jump to the selected agent, like a click on its row.
+    OpenSelected,
+}
+
+/// One waiting row: its stable identity and the attach action it runs.
+#[derive(Debug)]
+struct WaitingEntry {
+    key: String,
+    attach: WorkspaceAction,
+}
+
+/// The rows the inbox lists, in display order: every agent that needs you
+/// on a reachable host.
+fn waiting_entries(tree: &FleetTree) -> Vec<WaitingEntry> {
+    tree.hosts
+        .iter()
+        .filter(|host| host.is_available())
+        .flat_map(|host| {
+            host.projects
+                .iter()
+                .flat_map(|project| project.sessions.iter())
+                .filter(|session| session.needs_you())
+                .map(move |session| WaitingEntry {
+                    key: session_key(host.is_local, host.host_id.as_deref(), session),
+                    attach: WorkspaceAction::AttachFleetSession {
+                        host: host.host.clone(),
+                        host_id: host.host_id.clone(),
+                        session_id: session.session_id.clone(),
+                        provider: session.provider,
+                        config_dir: session.config_dir.clone(),
+                        account_email: session.account_email.clone(),
+                        account_id: session.account_id.clone(),
+                        is_local: host.is_local,
+                    },
+                })
+        })
+        .collect()
+}
+
+/// The selected row's index: the remembered row while it is still listed,
+/// otherwise the first row.
+fn selected_index(entries: &[WaitingEntry], selected: Option<&str>) -> Option<usize> {
+    if entries.is_empty() {
+        return None;
+    }
+    Some(
+        entries
+            .iter()
+            .position(|entry| Some(entry.key.as_str()) == selected)
+            .unwrap_or(0),
+    )
+}
+
+fn row_position_id(key: &str) -> String {
+    format!("attention-inbox-row:{key}")
 }
 
 #[derive(Clone, Debug)]
@@ -73,6 +148,8 @@ pub struct AttentionInbox {
     /// identity so copied ids on one host remain separate. Synced against the
     /// cockpit inventory so handles persist across renders.
     row_states: HashMap<String, MouseStateHandle>,
+    /// Keyboard selection, by row identity; falls back to the first row.
+    selected: Option<String>,
 }
 
 impl AttentionInbox {
@@ -92,6 +169,7 @@ impl AttentionInbox {
             close_button,
             scroll_state: ClippedScrollStateHandle::default(),
             row_states: HashMap::new(),
+            selected: None,
         };
         me.sync_rows(ctx);
         me
@@ -124,6 +202,34 @@ impl AttentionInbox {
         }
     }
 
+    fn move_selection(&mut self, forward: bool, ctx: &mut ViewContext<Self>) {
+        let entries = waiting_entries(CockpitModel::as_ref(ctx).inventory());
+        let Some(current) = selected_index(&entries, self.selected.as_deref()) else {
+            return;
+        };
+        let index = if forward {
+            (current + 1).min(entries.len() - 1)
+        } else {
+            current.saturating_sub(1)
+        };
+        let key = entries[index].key.clone();
+        self.scroll_state.scroll_to_position(ScrollTarget {
+            position_id: row_position_id(&key),
+            mode: ScrollToPositionMode::FullyIntoView,
+        });
+        self.selected = Some(key);
+        ctx.notify();
+    }
+
+    fn open_selected(&mut self, ctx: &mut ViewContext<Self>) {
+        let mut entries = waiting_entries(CockpitModel::as_ref(ctx).inventory());
+        let Some(index) = selected_index(&entries, self.selected.as_deref()) else {
+            return;
+        };
+        let entry = entries.swap_remove(index);
+        ctx.dispatch_typed_action(&entry.attach);
+    }
+
     fn render_header(&self, waiting: usize, appearance: &Appearance) -> Box<dyn Element> {
         // The one shared modal header (title · count · close ✕) — identical
         // grammar to the Spawn-Karte and every migrated dialog.
@@ -148,6 +254,7 @@ impl AttentionInbox {
         is_local: bool,
         project: &str,
         session: &zaplex_cockpit::SessionSnapshot,
+        selected: bool,
         appearance: &Appearance,
     ) -> Box<dyn Element> {
         let theme = appearance.theme();
@@ -215,7 +322,7 @@ impl AttentionInbox {
             is_local,
         };
         Hoverable::new(state, move |mouse| {
-            let hovered = mouse.is_hovered();
+            let hovered = mouse.is_hovered() || selected;
             let mut container = Container::new(build_content(hovered))
                 .with_vertical_padding(6.)
                 .with_horizontal_padding(8.)
@@ -264,6 +371,9 @@ impl AttentionInbox {
         } else {
             // Inventory is already ordered waiting-first, needs-me-heavy hosts
             // and projects on top — just render its waiting leaves in order.
+            let entries = waiting_entries(model.inventory());
+            let selected_key = selected_index(&entries, self.selected.as_deref())
+                .map(|index| entries[index].key.as_str());
             for host in model
                 .inventory()
                 .hosts
@@ -275,14 +385,22 @@ impl AttentionInbox {
                         if !session.needs_you() {
                             continue;
                         }
-                        list = list.with_child(self.render_row(
-                            &host.host,
-                            host.host_id.as_deref(),
-                            host.is_local,
-                            &project.name,
-                            session,
-                            appearance,
-                        ));
+                        let key = session_key(host.is_local, host.host_id.as_deref(), session);
+                        list = list.with_child(
+                            SavePosition::new(
+                                self.render_row(
+                                    &host.host,
+                                    host.host_id.as_deref(),
+                                    host.is_local,
+                                    &project.name,
+                                    session,
+                                    selected_key == Some(key.as_str()),
+                                    appearance,
+                                ),
+                                &row_position_id(&key),
+                            )
+                            .finish(),
+                        );
                     }
                 }
             }
@@ -353,6 +471,13 @@ impl TypedActionView for AttentionInbox {
             AttentionInboxAction::Close => {
                 ctx.emit(AttentionInboxEvent::Close);
             }
+            AttentionInboxAction::SelectPrevious => self.move_selection(false, ctx),
+            AttentionInboxAction::SelectNext => self.move_selection(true, ctx),
+            AttentionInboxAction::OpenSelected => self.open_selected(ctx),
         }
     }
 }
+
+#[cfg(test)]
+#[path = "attention_inbox_tests.rs"]
+mod tests;
