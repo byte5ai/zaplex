@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.4.5] — 2026-11-29
+
+- Ruhigere Terminal-Panes: Das Fokus-Dreieck erscheint nur noch in geteilten Tabs, wo es zeigt, welches Terminal Tab-Befehle erhält; der Block „Neue Terminal-Session“ erscheint nur in den ersten drei Sessions; der Hinweis unter der Eingabe heißt „neue Agent-Unterhaltung“ statt „neue /agent-Unterhaltung“ (#814).
+
 ## [1.4.4] — 2026-11-29
 
 - Einheitliche deutsche Texte: Dialog und Meldungen zum Beenden und Anhalten von Agenten, rund 20 Meldungen in Remote-, Review- und Bearbeitungsabläufen, die Beschriftungen der Eingabeleiste und der Titelleisten-Konfiguration sind übersetzt; durchgehend „dich“, „Agenten“ und „Workflows“ (#813).

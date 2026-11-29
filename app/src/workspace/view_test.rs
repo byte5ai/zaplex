@@ -8039,3 +8039,41 @@ fn test_update_pill_shows_for_every_ready_update_without_avatar() {
     assert!(!should_show_update_pill(true, true, true, false));
     assert!(should_show_update_pill(true, true, true, true));
 }
+
+#[test]
+fn active_pane_indicator_marks_only_the_active_terminal_of_a_split() {
+    App::test((), |mut app| async move {
+        initialize_app(&mut app);
+        let workspace = mock_workspace(&mut app);
+        let pane_group = workspace.read(&app, |workspace, _| {
+            workspace.get_pane_group_view(0).unwrap().clone()
+        });
+        let indicator_of = |app: &App, view: &ViewHandle<TerminalView>| {
+            view.read(app, |view, ctx| {
+                view.pane_configuration()
+                    .as_ref(ctx)
+                    .show_active_pane_indicator()
+            })
+        };
+
+        let first = pane_group.read(&app, |panes, ctx| panes.active_session_view(ctx).unwrap());
+        first.update(&mut app, |view, ctx| view.refresh_pane_header(ctx));
+        assert!(!indicator_of(&app, &first), "a lone pane shows no marker");
+
+        pane_group.update(&mut app, |panes, ctx| {
+            panes.add_terminal_pane(Direction::Down, None, ctx);
+        });
+        let second = pane_group.read(&app, |panes, ctx| panes.active_session_view(ctx).unwrap());
+        for view in [&first, &second] {
+            view.update(&mut app, |view, ctx| view.refresh_pane_header(ctx));
+        }
+        assert!(
+            indicator_of(&app, &second),
+            "the active terminal of a split is marked"
+        );
+        assert!(
+            !indicator_of(&app, &first),
+            "the other terminal is not marked"
+        );
+    });
+}

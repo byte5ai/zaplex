@@ -87,10 +87,13 @@ impl TerminalView {
     }
 
     pub fn refresh_pane_header(&mut self, ctx: &mut ViewContext<Self>) {
-        let is_active_session = self.is_active_session(ctx);
+        // The marker tells which terminal of a split receives tab-level
+        // commands; a lone pane has nothing to tell apart.
+        let show_indicator = self.is_active_session(ctx)
+            && matches!(self.split_pane_state(ctx), SplitPaneState::InSplitPane(_));
         self.pane_configuration
             .update(ctx, move |pane_config, ctx| {
-                pane_config.set_show_active_pane_indicator(is_active_session, ctx);
+                pane_config.set_show_active_pane_indicator(show_indicator, ctx);
                 pane_config.refresh_pane_header_overflow_menu_items(ctx);
             });
     }

@@ -3,6 +3,7 @@ use warpui::elements::SavePosition;
 
 use settings::Setting;
 use warp_core::ui::color::{contrast::MinimumAllowedContrast, ContrastingColor};
+use warp_core::user_preferences::GetUserPreferences as _;
 use warp_core::{report_if_error, ui::Icon};
 use warpui::{
     elements::{
@@ -414,3 +415,34 @@ mod styles {
 
     pub const TITLE_MARGIN_BOTTOM: f32 = 8.;
 }
+
+/// Private preference counting the sessions that already showed the block.
+const ZERO_STATE_SHOWN_COUNT_KEY: &str = "TerminalZeroStateShownCount";
+/// The tips introduce the input in a user's first sessions only; afterwards
+/// the block retires on its own. The settings toggle still hides it for good.
+const ZERO_STATE_MAX_SESSIONS: u32 = 3;
+
+fn zero_state_shown_count(app: &AppContext) -> u32 {
+    app.private_user_preferences()
+        .read_value(ZERO_STATE_SHOWN_COUNT_KEY)
+        .unwrap_or_default()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0)
+}
+
+/// Whether a new session should still introduce itself with the block.
+pub(super) fn zero_state_sessions_remaining(app: &AppContext) -> bool {
+    zero_state_shown_count(app) < ZERO_STATE_MAX_SESSIONS
+}
+
+/// Counts one more session that showed the block.
+pub(super) fn record_zero_state_shown(app: &AppContext) {
+    let next = zero_state_shown_count(app).saturating_add(1);
+    let _ = app
+        .private_user_preferences()
+        .write_value(ZERO_STATE_SHOWN_COUNT_KEY, next.to_string());
+}
+
+#[cfg(test)]
+#[path = "zero_state_block_tests.rs"]
+mod tests;

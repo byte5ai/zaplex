@@ -12319,6 +12319,7 @@ impl TerminalView {
 
         if FeatureFlag::AgentView.is_enabled()
             && TerminalSettings::as_ref(ctx).should_show_zero_state_block(ctx)
+            && zero_state_block::zero_state_sessions_remaining(ctx)
             && !self.model.lock().block_list().is_restored_session()
             && !should_show_onboarding
             && self.onboarding_callout_view.is_none()
@@ -12326,6 +12327,7 @@ impl TerminalView {
             && !is_subshell_or_ssh
             && !has_plugin_instructions_block
         {
+            zero_state_block::record_zero_state_shown(ctx);
             let agent_view_zero_state = ctx.add_typed_action_view(|ctx| {
                 TerminalViewZeroStateBlock::new(
                     &self.agent_view_controller,

@@ -818,6 +818,10 @@ impl PaneConfiguration {
         self.dim_even_if_focused
     }
 
+    pub fn show_active_pane_indicator(&self) -> bool {
+        self.show_active_pane_indicator
+    }
+
     pub fn set_show_active_pane_indicator(
         &mut self,
         show_active_pane_indicator: bool,
