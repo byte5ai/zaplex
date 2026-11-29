@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.9.0] — 2026-11-29
+
+- KI-Konten per Tastatur: ↓ führt vom Knopf „Alle Konten“ in die Kontokarten, ↑/↓ wechseln die Karte, Enter/Leertaste öffnet das Konto, ↑ auf der ersten Karte führt zurück zum Knopf (#814).
+
 ## [1.8.0] — 2026-11-29
 
 - „Offene Punkte“ per Tastatur: ↑/↓ wählen einen wartenden Agenten, Enter springt zu ihm; die Auswahl beginnt beim ersten Eintrag (#814).
