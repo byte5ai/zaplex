@@ -65,7 +65,9 @@ def main():
         f"PidFile {private / 'sshd.pid'}\nAllowUsers tester\nPermitRootLogin no\n"
         "PubkeyAuthentication yes\nPasswordAuthentication no\n"
         "KbdInteractiveAuthentication no\nUsePAM no\nX11Forwarding no\n"
-        "AuthorizedKeysFile .ssh/authorized_keys\n")
+        "AuthorizedKeysFile .ssh/authorized_keys\n"
+        # scp and Zaplex's remote file access both use SFTP.
+        "Subsystem sftp internal-sftp\n")
     Path("/run/sshd").mkdir(mode=0o755, exist_ok=True)
     run(["/usr/sbin/sshd", "-t", "-f", str(config)])
     log = (private / "target.log").open("ab")
