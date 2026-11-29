@@ -203,7 +203,14 @@ workspace-favorite-manage-host-error = Die Host-Einstellungen konnten nicht geö
 # ── SSH-Hosts (linkes Panel) ─────────────────────────────────────────────────
 workspace-left-panel-ssh-manager-tree-empty = Noch keine SSH-Server. Nutze den Ordner-Button für einen Ordner, + für einen Server.
 workspace-left-panel-ssh-manager-add-blank = Leeren Server anlegen
-workspace-left-panel-ssh-manager-discover-tailscale = Tailscale-Hosts entdecken
+workspace-left-panel-ssh-manager-discover-tailscale = Tailscale-Geräte anzeigen
+workspace-left-panel-ssh-manager-add-search-placeholder = Host suchen oder user@host eingeben
+workspace-left-panel-ssh-manager-add-create-typed = Neuen Host anlegen
+workspace-left-panel-ssh-manager-tailscale-section = Tailscale
+workspace-left-panel-ssh-manager-tailscale-loading = Tailscale wird nach Geräten gefragt…
+workspace-left-panel-ssh-manager-tailscale-empty = Keine Geräte im Tailnet gefunden
+workspace-left-panel-ssh-manager-tailscale-online = online
+workspace-left-panel-ssh-manager-tailscale-offline = offline
 workspace-left-panel-ssh-manager-tailscale-start-failed = Tailscale-Suche konnte nicht gestartet werden: { $error }
 workspace-left-panel-ssh-manager-tailscale-timed-out = Die Tailscale-Suche hat zu lange gedauert.
 workspace-left-panel-ssh-manager-tailscale-read-failed = Tailscale-Status konnte nicht gelesen werden: { $error }

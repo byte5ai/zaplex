@@ -2663,3 +2663,36 @@ fn candidate_endpoint_label_shows_only_configured_parts() {
     );
     assert_eq!(candidate_endpoint_label(None, None, None), None);
 }
+
+#[test]
+fn typed_endpoint_needs_user_and_host_and_accepts_a_port() {
+    assert_eq!(
+        parse_typed_endpoint(" developer@buildnode:2222 "),
+        Some(TypedEndpoint {
+            user: "developer".to_string(),
+            host: "buildnode".to_string(),
+            port: Some(2222),
+        })
+    );
+    assert_eq!(
+        parse_typed_endpoint("developer@buildnode.example").map(|e| e.port),
+        Some(None)
+    );
+    // A search term without user@host is a filter, not a new host.
+    assert_eq!(parse_typed_endpoint("buildnode"), None);
+    assert_eq!(parse_typed_endpoint("@buildnode"), None);
+    assert_eq!(parse_typed_endpoint("developer@"), None);
+    assert_eq!(parse_typed_endpoint("developer@buildnode:0"), None);
+    assert_eq!(parse_typed_endpoint("developer@buildnode:ssh"), None);
+    assert_eq!(parse_typed_endpoint("developer@build node"), None);
+    assert_eq!(parse_typed_endpoint("a@b@c"), None);
+}
+
+#[test]
+fn add_search_matches_any_field_case_insensitively() {
+    let fields = [Some("BuildNode"), Some("developer"), None];
+    assert!(matches_add_search("", &fields));
+    assert!(matches_add_search("  build", &fields));
+    assert!(matches_add_search("DEV", &fields));
+    assert!(!matches_add_search("worknode", &fields));
+}
