@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.6.0] — 2026-11-29
+
+- Verbindungen-Panel per Tastatur: F2 benennt einen Ordner um oder öffnet den Server-Editor, Entf bzw. ⌘⌫ löscht mit Bestätigung (auf einer Session-Zeile: Session beenden), Umschalt-F10 öffnet das Kontextmenü, das sich mit ↑/↓, Enter und Esc bedienen lässt (#814).
+
 ## [1.5.1] — 2026-11-29
 
 - Einstellungen: Die Seite „Zaplexify“ heißt jetzt „Shell & SSH“ und bündelt alle SSH-Schalter (tmux-Wrapper, Legacy-Wrapper, automatische Erkennung), die vorher verstreut unter „Features“ lagen (#814).
