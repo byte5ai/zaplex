@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.4.1] — 2026-11-29
+
+- Warp-Reste entfernt: Das Eingabefeld zeigt einen festen Hinweis „Befehl eingeben oder Agent fragen…“ statt 20 wechselnder Warp-Beispiele (Vercel, BigQuery …); das Warp-Maskottchen „Oz“ ist überall durch ein neutrales Agenten-Symbol ersetzt; der `/init`-Hinweis ist übersetzt; der Credits-Block unter Einstellungen → Agenten → Profile entfällt (#812).
+
 ## [1.4.0] — 2026-11-29
 
 - „Host hinzufügen“ hat ein Suchfeld: Es filtert die Vorschläge, und `user@host[:port]` legt den Host direkt an (auch mit Enter). „Tailscale-Geräte anzeigen“ listet die Geräte des Tailnets mit Online-Status, statt alle sofort zu übernehmen; online-Geräte lassen sich zusammen mit Einträgen aus `~/.ssh/config` ankreuzen und gesammelt hinzufügen (#815).

@@ -353,7 +353,7 @@ impl View for AgentViewZeroStateBlock {
             icon: if self.origin.is_ambient_agent() {
                 Icon::OzCloud
             } else {
-                Icon::Oz
+                Icon::Agent
             },
             // Ambient agent does not provide × button; all other scenarios show it on the right side of title.
             hide_hints_state: (!self.origin.is_ambient_agent())
@@ -685,9 +685,7 @@ fn render_body(props: ZeroStateBodyProps<'_>, app: &AppContext) -> Vec<Box<dyn E
                 key: "/init".to_owned(),
                 ..Default::default()
             }),
-            MessageItem::text(
-                "to index this codebase and generate an AGENTS.md for optimal performance",
-            ),
+            MessageItem::text(crate::t!("agent-zero-state-init-callout")),
         ])
         .with_text_color(main_text_color);
         body_items.push(

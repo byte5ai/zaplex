@@ -1264,12 +1264,12 @@ fn render_detail_kind_badge_icon(
                 .selected_conversation_display_title(app)
                 .is_some()
             {
-                WarpIcon::Oz
+                WarpIcon::Agent
             } else {
                 WarpIcon::Terminal
             };
             let color = match icon {
-                WarpIcon::Oz | WarpIcon::OzCloud => oz_icon_fill(theme),
+                WarpIcon::Agent | WarpIcon::OzCloud => oz_icon_fill(theme),
                 WarpIcon::Terminal => disabled_text,
                 _ => sub_text,
             };
@@ -3721,7 +3721,7 @@ fn render_summary_pane_kind_icon_circle(
             let icon = if is_ambient {
                 WarpIcon::OzCloud
             } else {
-                WarpIcon::Oz
+                WarpIcon::Agent
             };
             (
                 icon.to_warpui_icon(oz_icon_fill(theme)).finish(),
@@ -3807,7 +3807,7 @@ fn summary_pane_kind_icon(
             if is_ambient {
                 WarpIcon::OzCloud
             } else {
-                WarpIcon::Oz
+                WarpIcon::Agent
             },
             main_text,
         ),
