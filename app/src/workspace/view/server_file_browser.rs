@@ -54,12 +54,16 @@ use crate::remote_server::manager::RemoteServerManager;
 use crate::terminal::model::session::{ExecuteCommandOptions, Session};
 use crate::ui_components::icons::Icon;
 
-const ITEM_FONT_SIZE: f32 = 14.0;
 const TOOLBAR_BUTTON_SIZE: f32 = 26.0;
 const TOOLBAR_ICON_SIZE: f32 = 14.0;
 const ITEM_ICON_SIZE: f32 = 14.0;
 const ITEM_PADDING_VERTICAL: f32 = 5.0;
 const ITEM_PADDING_HORIZONTAL: f32 = 8.0;
+
+/// Row and menu text follow the UI font setting like the other sidebar views.
+fn item_font_size(appearance: &crate::appearance::Appearance) -> f32 {
+    appearance.ui_font_subheading()
+}
 const ITEM_ICON_TEXT_SPACING: f32 = 8.0;
 const PANEL_HORIZONTAL_PADDING: f32 = 8.0;
 const INPUT_HEIGHT: f32 = 30.0;
@@ -335,7 +339,7 @@ impl ServerFileBrowserView {
             let appearance = crate::appearance::Appearance::as_ref(ctx);
             let mut editor = EditorView::single_line(
                 SingleLineEditorOptions {
-                    text: TextOptions::ui_text(Some(ITEM_FONT_SIZE), appearance),
+                    text: TextOptions::ui_text(Some(item_font_size(appearance)), appearance),
                     select_all_on_focus: true,
                     clear_selections_on_blur: true,
                     propagate_and_no_op_vertical_navigation_keys:
@@ -359,7 +363,7 @@ impl ServerFileBrowserView {
             let appearance = crate::appearance::Appearance::as_ref(ctx);
             let mut editor = EditorView::single_line(
                 SingleLineEditorOptions {
-                    text: TextOptions::ui_text(Some(ITEM_FONT_SIZE), appearance),
+                    text: TextOptions::ui_text(Some(item_font_size(appearance)), appearance),
                     select_all_on_focus: true,
                     clear_selections_on_blur: false,
                     propagate_and_no_op_vertical_navigation_keys:
@@ -1042,6 +1046,7 @@ impl ServerFileBrowserView {
             return;
         };
 
+        let font_size = item_font_size(crate::appearance::Appearance::as_ref(ctx));
         let submenu_height = self.context_menu.read(ctx, |menu, _| {
             let MenuItem::Submenu { menu: submenu, .. } = menu.items().get(parent_index)? else {
                 return None;
@@ -1051,7 +1056,7 @@ impl ServerFileBrowserView {
                 .iter()
                 .filter(|item| matches!(item, MenuItem::Item(_)))
                 .count();
-            let row_height = MENU_ITEM_VERTICAL_PADDING * 2.0 + ITEM_FONT_SIZE;
+            let row_height = MENU_ITEM_VERTICAL_PADDING * 2.0 + font_size;
             Some(row_count as f32 * row_height + 18.0)
         });
         let submenu_rect = ctx
@@ -3179,7 +3184,7 @@ impl ServerFileBrowserView {
                     Text::new_inline(
                         crate::t!("server-file-browser-transfer-progress-empty"),
                         appearance.ui_font_family(),
-                        ITEM_FONT_SIZE,
+                        item_font_size(appearance),
                     )
                     .with_color(sub_text.into())
                     .finish(),
@@ -3283,7 +3288,7 @@ impl ServerFileBrowserView {
                             border_color: Some(theme.nonactive_ui_detail().into()),
                             border_width: Some(1.0),
                             border_radius: Some(CornerRadius::with_all(Radius::Pixels(4.0))),
-                            font_size: Some(ITEM_FONT_SIZE),
+                            font_size: Some(item_font_size(appearance)),
                             ..Default::default()
                         })
                         .build()
@@ -3412,9 +3417,13 @@ impl ServerFileBrowserView {
     ) -> Box<dyn Element> {
         let theme = appearance.theme();
         Container::new(
-            Text::new_inline(text, appearance.ui_font_family(), ITEM_FONT_SIZE)
-                .with_color(theme.sub_text_color(theme.background()).into())
-                .finish(),
+            Text::new_inline(
+                text,
+                appearance.ui_font_family(),
+                item_font_size(appearance),
+            )
+            .with_color(theme.sub_text_color(theme.background()).into())
+            .finish(),
         )
         .with_padding_top(20.0)
         .with_padding_bottom(20.0)
@@ -3477,7 +3486,7 @@ fn render_entry_row(
         let label = Text::new_inline(
             entry.name.clone(),
             appearance.ui_font_family(),
-            ITEM_FONT_SIZE,
+            item_font_size(appearance),
         )
         .with_color(theme.main_text_color(theme.background()).into())
         .finish();
@@ -4627,9 +4636,13 @@ fn render_transfer_task_row(
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_child(
             Clipped::new(
-                Text::new_inline(file_name, appearance.ui_font_family(), ITEM_FONT_SIZE)
-                    .with_color(theme.main_text_color(theme.background()).into())
-                    .finish(),
+                Text::new_inline(
+                    file_name,
+                    appearance.ui_font_family(),
+                    item_font_size(appearance),
+                )
+                .with_color(theme.main_text_color(theme.background()).into())
+                .finish(),
             )
             .finish(),
         )

@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.9.2] — 2026-11-29
+
+- Server-Dateien: Einträge, Pfadfeld und Kontextmenü folgen der eingestellten UI-Schriftgröße statt fester 14 px, wie die übrigen Sidebar-Ansichten (#813).
+
 ## [1.9.1] — 2026-11-29
 
 - Toolbelt in drei Gruppen mit feiner Trennlinie: Agenten (KI-Sessions, KI-Konten, Agent-Unterhaltungen), Remote (Verbindungen, Server-Dateien), Lokal (Projekt, Suche, Skills). KI-Sessions zeigen das Agent-Symbol, der Projekt-Explorer das Code-Symbol, damit nur Server-Dateien einen Ordner tragen (#814).
