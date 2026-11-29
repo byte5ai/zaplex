@@ -825,6 +825,12 @@ pub enum SshManagerPanelAction {
     ImportSelectedCandidates,
     /// Show or hide the candidates that are already in the saved tree.
     ToggleExistingCandidates,
+    /// Tick or untick one Tailscale peer (by connect host) for the bulk import.
+    ToggleTailscaleSelection {
+        host: String,
+    },
+    /// Create a host from the `user@host[:port]` typed into the popover search.
+    CreateTypedHost,
     /// Re-read `~/.ssh/config` (after the user edits the config and clicks the Refresh button).
     RefreshCandidates,
 }
@@ -918,6 +924,56 @@ struct CandidateRowFields<'a> {
     added: bool,
 }
 
+/// The Tailscale section of the add popover, loaded when the user asks for it.
+enum TailscalePreview {
+    Loading,
+    Loaded {
+        peers: Vec<TailscaleHost>,
+        /// Hosts already in the saved tree, matched against each peer's connect host.
+        saved_hosts: HashSet<String>,
+    },
+    Failed(String),
+}
+
+/// A host typed into the add popover's search field as `user@host[:port]`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TypedEndpoint {
+    user: String,
+    host: String,
+    port: Option<u16>,
+}
+
+fn parse_typed_endpoint(text: &str) -> Option<TypedEndpoint> {
+    let text = text.trim();
+    if text.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let (user, rest) = text.split_once('@')?;
+    let (host, port) = match rest.rsplit_once(':') {
+        Some((host, port)) => (host, Some(port.parse::<u16>().ok().filter(|p| *p > 0)?)),
+        None => (rest, None),
+    };
+    if user.is_empty() || host.is_empty() || host.contains(['@', ':']) {
+        return None;
+    }
+    Some(TypedEndpoint {
+        user: user.to_string(),
+        host: host.to_string(),
+        port,
+    })
+}
+
+/// Case-insensitive substring match of the popover search over a row's fields;
+/// an empty query matches everything.
+fn matches_add_search(query: &str, fields: &[Option<&str>]) -> bool {
+    let query = query.trim().to_lowercase();
+    query.is_empty()
+        || fields
+            .iter()
+            .flatten()
+            .any(|field| field.to_lowercase().contains(&query))
+}
+
 /// Hosts that serve git over SSH rather than giving a shell. They come from
 /// `~/.ssh/config` like servers, so the add popover marks them and they are
 /// never ticked by accident.
@@ -928,6 +984,73 @@ const GIT_SERVICE_HOSTS: &[&str] = &[
     "codeberg.org",
     "ssh.dev.azure.com",
 ];
+
+/// Section header inside the add popover: a small caps-style title and an
+/// optional element pinned to the right.
+fn render_add_section_header(
+    title: String,
+    trailing: Option<Box<dyn Element>>,
+    appearance: &warp_core::ui::appearance::Appearance,
+) -> Box<dyn Element> {
+    let theme = appearance.theme();
+    let mut row = Flex::row()
+        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+        .with_main_axis_size(MainAxisSize::Max)
+        .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+        .with_spacing(ITEM_ICON_TEXT_SPACING)
+        .with_child(
+            Text::new_inline(
+                title,
+                appearance.ui_font_family(),
+                appearance.ui_font_footnote(),
+            )
+            .with_color(theme.sub_text_color(theme.surface_2()).into())
+            .with_style(Properties::default().weight(Weight::Semibold))
+            .finish(),
+        );
+    if let Some(trailing) = trailing {
+        row.add_child(Shrinkable::new(1.0, trailing).finish());
+    }
+    Container::new(row.finish())
+        .with_padding_top(10.0)
+        .with_padding_bottom(4.0)
+        .with_horizontal_padding(ITEM_PADDING_HORIZONTAL)
+        .finish()
+}
+
+/// Checkbox of a selectable row in the add popover.
+fn render_add_checkbox(
+    selected: bool,
+    appearance: &warp_core::ui::appearance::Appearance,
+) -> Box<dyn Element> {
+    let theme = appearance.theme();
+    let accent = theme.accent().into_solid();
+    let mark = if selected {
+        Icon::Check.to_warpui_icon(theme.background()).finish()
+    } else {
+        Empty::new().finish()
+    };
+    let boxed = Container::new(
+        ConstrainedBox::new(mark)
+            .with_width(ADD_CHECKBOX_SIZE - 4.0)
+            .with_height(ADD_CHECKBOX_SIZE - 4.0)
+            .finish(),
+    )
+    .with_uniform_padding(1.0)
+    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)));
+    if selected {
+        boxed
+            .with_background_color(accent)
+            .with_border(Border::all(1.0).with_border_color(accent))
+            .finish()
+    } else {
+        boxed
+            .with_border(
+                Border::all(1.0).with_border_color(theme.sub_text_color(theme.surface_2()).into()),
+            )
+            .finish()
+    }
+}
 
 fn is_git_service_endpoint(user: Option<&str>, hostname: Option<&str>) -> bool {
     user == Some("git")
@@ -1047,6 +1170,16 @@ pub struct SshManagerPanel {
     adding_mode: bool,
     /// Candidate aliases ticked for the bulk import in the popover.
     add_selection: HashSet<String>,
+    /// Search field at the top of the add popover: filters the suggestions and
+    /// accepts `user@host[:port]` to create a host directly.
+    /// Created when the popover first opens.
+    add_search_editor: Option<ViewHandle<EditorView>>,
+    /// Tailscale peers shown in the add popover; `None` until requested.
+    tailscale_preview: Option<TailscalePreview>,
+    /// Tailscale connect hosts ticked for the bulk import in the popover.
+    tailscale_selection: HashSet<String>,
+    tailscale_row_states: HashMap<String, MouseStateHandle>,
+    add_create_btn: MouseStateHandle,
     /// The popover also lists candidates that are already in the saved tree.
     add_show_existing: bool,
     add_popover_scroll: ClippedScrollStateHandle,
@@ -1230,6 +1363,11 @@ impl SshManagerPanel {
             candidates_refresh_btn: MouseStateHandle::default(),
             adding_mode: false,
             add_selection: HashSet::new(),
+            add_search_editor: None,
+            tailscale_preview: None,
+            tailscale_selection: HashSet::new(),
+            tailscale_row_states: HashMap::new(),
+            add_create_btn: MouseStateHandle::default(),
             add_show_existing: false,
             add_popover_scroll: ClippedScrollStateHandle::default(),
             add_blank_btn: MouseStateHandle::default(),
@@ -1674,22 +1812,10 @@ impl SshManagerPanel {
         }
     }
 
-    /// Import one candidate from `~/.ssh/config` as a new saved server.
-    ///
-    /// Field mapping follows TECH.md §3.3 / PRODUCT.md decision I/J/K strictly:
-    /// - `server.host = alias` (preserves OpenSSH alias semantics, so launching `ssh` can still apply
-    ///   `ProxyJump` and other directives from `~/.ssh/config`);
-    /// - a missing Port defaults to 22, while a declared invalid Port is rejected;
-    /// - `auth_type = Key if identity_file.is_some() else Password` (decision J);
-    /// - `notes = "Imported from <resolved path>"` (so the user can later trace the source).
-    ///
-    /// Written via `SshRepository::create_server`, taking the same persistence path as a manual "New server"
-    /// — so any schema change to that SQLite row is automatically followed by the import path.
-    /// On completion it emits `OpenServerEditor` (same as manual creation) + broadcasts
-    /// `SshTreeChangedEvent::TreeChanged` so the `Added` badge flips immediately.
-    /// Bulk import of the ticked `~/.ssh/config` candidates, in config order.
-    /// A single import opens the new server's editor like a manual add; a bulk
-    /// import only selects the last new host.
+    /// Bulk import of everything ticked in the add popover: `~/.ssh/config`
+    /// candidates in config order, then Tailscale peers. A single config import
+    /// opens the new server's editor like a manual add; a bulk import only
+    /// selects the last new host.
     fn on_import_selected_candidates(&mut self, ctx: &mut ViewContext<Self>) {
         let aliases: Vec<String> = self
             .candidates
@@ -1709,25 +1835,61 @@ impl SshManagerPanel {
                 | CandidateRow::Error { .. } => None,
             })
             .collect();
-        if aliases.is_empty() {
+        let peers: Vec<TailscaleHost> = match &self.tailscale_preview {
+            Some(TailscalePreview::Loaded { peers, saved_hosts }) => peers
+                .iter()
+                .filter(|peer| {
+                    peer.online
+                        && !saved_hosts.contains(peer.connect_host())
+                        && self.tailscale_selection.contains(peer.connect_host())
+                })
+                .cloned()
+                .collect(),
+            Some(TailscalePreview::Loading) | Some(TailscalePreview::Failed(_)) | None => {
+                Vec::new()
+            }
+        };
+        if aliases.is_empty() && peers.is_empty() {
             return;
         }
         // Importing is an explicit, deliberate add — close the popover.
-        self.close_add_popover();
+        self.close_add_popover(ctx);
         let new_ids: Vec<String> = aliases
             .iter()
             .filter_map(|alias| self.import_candidate(alias, ctx))
             .collect();
-        let Some(last_id) = new_ids.last().cloned() else {
+        let parent = self.parent_for_new_node();
+        let imported_peers = if peers.is_empty() {
+            0
+        } else {
+            match warp_ssh_manager::with_conn(|conn| {
+                import_tailscale_hosts(conn, parent.as_deref(), &peers)
+            }) {
+                Ok(count) => count,
+                Err(error) => {
+                    log::error!("ssh_manager: Tailscale import failed: {error:?}");
+                    ctx.emit(SshManagerPanelEvent::PersistenceError(crate::t!(
+                        "workspace-left-panel-ssh-manager-tailscale-import-failed",
+                        error = error.to_string()
+                    )));
+                    0
+                }
+            }
+        };
+        if new_ids.is_empty() && imported_peers == 0 {
             ctx.notify();
             return;
-        };
-        self.selected_id = Some(last_id.clone());
-        self.focused_row = Some(FocusedRow::Node(last_id.clone()));
+        }
+        if let Some(last_id) = new_ids.last() {
+            self.selected_id = Some(last_id.clone());
+            self.focused_row = Some(FocusedRow::Node(last_id.clone()));
+        }
         self.refresh_tree(ctx);
-        if new_ids.len() == 1 {
+        if let ([only_id], 0) = (new_ids.as_slice(), imported_peers) {
             // Consistent with manual creation: open the central editor pane so the user can fill in the password / tweak fields.
-            ctx.emit(SshManagerPanelEvent::OpenServerEditor { node_id: last_id });
+            ctx.emit(SshManagerPanelEvent::OpenServerEditor {
+                node_id: only_id.clone(),
+            });
         }
         // Broadcast the tree change — the candidates' added_aliases refreshes from it.
         SshTreeChangedNotifier::handle(ctx).update(ctx, |_, ctx| {
@@ -1735,8 +1897,18 @@ impl SshManagerPanel {
         });
     }
 
-    /// Copies one `~/.ssh/config` candidate into the saved tree and returns the
-    /// new node id. Errors are reported to the user and yield `None`.
+    /// Import one candidate from `~/.ssh/config` as a new saved server and
+    /// return the new node id; errors are reported to the user and yield `None`.
+    ///
+    /// Field mapping follows TECH.md §3.3 / PRODUCT.md decision I/J/K strictly:
+    /// - `server.host = alias` (preserves OpenSSH alias semantics, so launching `ssh` can still apply
+    ///   `ProxyJump` and other directives from `~/.ssh/config`);
+    /// - a missing Port defaults to 22, while a declared invalid Port is rejected;
+    /// - `auth_type = Key if identity_file.is_some() else Password` (decision J);
+    /// - `notes = "Imported from <resolved path>"` (so the user can later trace the source).
+    ///
+    /// Written via `SshRepository::create_server`, taking the same persistence path as a manual "New server"
+    /// — so any schema change to that SQLite row is automatically followed by the import path.
     fn import_candidate(&mut self, alias: &str, ctx: &mut ViewContext<Self>) -> Option<String> {
         let candidate = self
             .candidates
@@ -1810,28 +1982,146 @@ impl SshManagerPanel {
         }
     }
 
+    /// The popover's search field, created on first use (like the rename
+    /// editor) so the panel holds no editor while nobody adds a host.
+    fn ensure_add_search_editor(&mut self, ctx: &mut ViewContext<Self>) -> ViewHandle<EditorView> {
+        if let Some(editor) = &self.add_search_editor {
+            return editor.clone();
+        }
+        let editor = ctx.add_typed_action_view(|ctx| {
+            let appearance = warp_core::ui::appearance::Appearance::as_ref(ctx);
+            let theme = appearance.theme();
+            let options = SingleLineEditorOptions {
+                is_password: false,
+                text: TextOptions {
+                    font_size_override: Some(appearance.ui_font_body_large()),
+                    font_family_override: Some(appearance.ui_font_family()),
+                    text_colors_override: Some(TextColors {
+                        default_color: theme.active_ui_text_color(),
+                        disabled_color: theme.disabled_ui_text_color(),
+                        hint_color: theme.disabled_ui_text_color(),
+                    }),
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut editor = EditorView::single_line(options, ctx);
+            editor.set_placeholder_text(
+                crate::t!("workspace-left-panel-ssh-manager-add-search-placeholder"),
+                ctx,
+            );
+            editor
+        });
+        ctx.subscribe_to_view(&editor, |me, _, event, ctx| match event {
+            EditorEvent::Enter => me.on_add_search_enter(ctx),
+            EditorEvent::Escape => {
+                me.close_add_popover(ctx);
+                ctx.notify();
+            }
+            EditorEvent::Edited(_) => ctx.notify(),
+            _ => {}
+        });
+
+        self.add_search_editor = Some(editor.clone());
+        editor
+    }
+
+    fn add_search_query(&self, app: &AppContext) -> String {
+        self.add_search_editor
+            .as_ref()
+            .map(|editor| editor.as_ref(app).buffer_text(app))
+            .unwrap_or_default()
+    }
+
     /// Toolbar "+" — open the "Add a host" popover. Re-reads `~/.ssh/config` so
     /// the suggestions reflect the current file (the user may have edited it
-    /// since the panel mounted). A click on "+" while the popover is open first
-    /// dismisses it as an outside click, so "+" always (re)opens it.
+    /// since the panel mounted) and focuses the search field. A click on "+"
+    /// while the popover is open first dismisses it as an outside click, so "+"
+    /// always (re)opens it.
     fn on_open_add_popover(&mut self, ctx: &mut ViewContext<Self>) {
         self.adding_mode = true;
         self.add_selection.clear();
+        self.tailscale_selection.clear();
+        self.tailscale_preview = None;
         self.add_show_existing = false;
+        let editor = self.ensure_add_search_editor(ctx);
+        editor.update(ctx, |editor, ctx| editor.clear_buffer(ctx));
         self.candidates.update(ctx, |vm, ctx| vm.refresh(ctx));
         self.sync_candidate_row_states(ctx);
+        ctx.focus(&editor);
         ctx.notify();
     }
 
     /// Closing is a pure UI change; it never touches the saved list.
-    fn close_add_popover(&mut self) {
+    fn close_add_popover(&mut self, ctx: &mut ViewContext<Self>) {
+        if !self.adding_mode {
+            return;
+        }
         self.adding_mode = false;
         self.add_selection.clear();
+        self.tailscale_selection.clear();
+        if let Some(editor) = &self.add_search_editor {
+            editor.update(ctx, |editor, ctx| editor.clear_buffer(ctx));
+        }
+        ctx.focus_self();
+    }
+
+    /// Return in the popover search: create the typed `user@host` host, or
+    /// import what is ticked.
+    fn on_add_search_enter(&mut self, ctx: &mut ViewContext<Self>) {
+        let query = self.add_search_query(ctx);
+        if parse_typed_endpoint(&query).is_some() {
+            self.on_create_typed_host(ctx);
+        } else {
+            self.on_import_selected_candidates(ctx);
+        }
+    }
+
+    /// Creates a server from the `user@host[:port]` typed into the popover
+    /// search and opens its editor, like a manual add.
+    fn on_create_typed_host(&mut self, ctx: &mut ViewContext<Self>) {
+        let query = self.add_search_query(ctx);
+        let Some(endpoint) = parse_typed_endpoint(&query) else {
+            return;
+        };
+        self.close_add_popover(ctx);
+        let parent = self.parent_for_new_node();
+        let mut info = SshServerInfo::new_default(String::new());
+        info.host = endpoint.host.clone();
+        info.username = endpoint.user;
+        if let Some(port) = endpoint.port {
+            info.port = port;
+        }
+        let result = warp_ssh_manager::with_conn(|c| {
+            let name = unique_name(c, parent.as_deref(), &endpoint.host)?;
+            Ok(SshRepository::create_server(
+                c,
+                parent.as_deref(),
+                &name,
+                &info,
+            )?)
+        });
+        match result {
+            Ok(node) => {
+                let new_id = node.id.clone();
+                self.selected_id = Some(new_id.clone());
+                self.focused_row = Some(FocusedRow::Node(new_id.clone()));
+                self.refresh_tree(ctx);
+                ctx.emit(SshManagerPanelEvent::OpenServerEditor { node_id: new_id });
+                SshTreeChangedNotifier::handle(ctx).update(ctx, |_, ctx| {
+                    ctx.emit(SshTreeChangedEvent::TreeChanged);
+                });
+            }
+            Err(e) => {
+                log::error!("ssh_manager: create typed server failed: {e:?}");
+                ctx.emit(SshManagerPanelEvent::PersistenceError(e.to_string()));
+            }
+        }
     }
 
     fn on_add_server(&mut self, ctx: &mut ViewContext<Self>) {
         // Either path out of the add popover (create blank / import) closes it.
-        self.close_add_popover();
+        self.close_add_popover(ctx);
         let parent = self.parent_for_new_node();
         let info_template = SshServerInfo::new_default(String::new());
         let base_name = crate::t!("workspace-left-panel-ssh-manager-default-server-name");
@@ -1861,18 +2151,16 @@ impl SshManagerPanel {
         }
     }
 
-    /// Discover Tailscale peers and add the online ones as SSH servers, skipping
-    /// any host already saved. Runs `tailscale status --json` (a fast local
-    /// command), parses it via [`crate::cockpit::tailscale`], and bulk-creates
-    /// the new hosts (tagged in `notes` so they're easy to spot/remove). An
-    /// explicit, reversible action — the button is the user's intent.
+    /// Loads the Tailscale peers into the add popover so the user can pick
+    /// which to add. Runs `tailscale status --json` (a fast local command),
+    /// parses it via [`crate::cockpit::tailscale`], and marks peers whose host
+    /// is already saved.
     fn on_discover_tailscale(&mut self, ctx: &mut ViewContext<Self>) {
         if self.tailscale_discovery_in_flight {
             return;
         }
-        self.close_add_popover();
         self.tailscale_discovery_in_flight = true;
-        let parent = self.parent_for_new_node();
+        self.tailscale_preview = Some(TailscalePreview::Loading);
         let command_factory = self.command_factory.clone();
         ctx.notify();
         ctx.spawn(
@@ -1884,39 +2172,35 @@ impl SshManagerPanel {
                     ));
                 }
                 let json = String::from_utf8_lossy(&output.stdout).into_owned();
-                let candidates = crate::cockpit::tailscale::parse_tailscale_status(&json)
-                    .into_iter()
-                    .filter(|candidate| candidate.online)
-                    .collect::<Vec<_>>();
-                tokio::task::spawn_blocking(move || {
-                    warp_ssh_manager::with_conn(|conn| {
-                        import_tailscale_hosts(conn, parent.as_deref(), &candidates)
-                    })
+                let peers = crate::cockpit::tailscale::parse_tailscale_status(&json);
+                let saved_hosts = tokio::task::spawn_blocking(|| {
+                    warp_ssh_manager::with_conn(|conn| saved_server_hosts(conn))
                 })
                 .await
-                .map_err(|error| {
-                    crate::t!(
-                        "workspace-left-panel-ssh-manager-tailscale-import-failed",
-                        error = error.to_string()
-                    )
-                })?
-                .map_err(|error| error.to_string())
+                .map_err(|error| error.to_string())?
+                .map_err(|error| error.to_string())?;
+                Ok((peers, saved_hosts))
             },
             |me, result, ctx| {
                 me.tailscale_discovery_in_flight = false;
-                match result {
-                    Ok(count) => {
-                        log::info!("ssh_manager: Tailscale discovery added {count} host(s)");
-                        me.refresh_tree(ctx);
-                        SshTreeChangedNotifier::handle(ctx).update(ctx, |_, ctx| {
-                            ctx.emit(SshTreeChangedEvent::TreeChanged);
-                        });
+                me.tailscale_preview = Some(match result {
+                    Ok((peers, saved_hosts)) => {
+                        me.tailscale_row_states = peers
+                            .iter()
+                            .map(|peer| {
+                                let host = peer.connect_host().to_string();
+                                let state =
+                                    me.tailscale_row_states.remove(&host).unwrap_or_default();
+                                (host, state)
+                            })
+                            .collect();
+                        TailscalePreview::Loaded { peers, saved_hosts }
                     }
                     Err(error) => {
                         log::error!("ssh_manager: Tailscale discovery failed: {error}");
-                        ctx.emit(SshManagerPanelEvent::PersistenceError(error));
+                        TailscalePreview::Failed(error)
                     }
-                }
+                });
                 ctx.notify();
             },
         );
@@ -2909,7 +3193,7 @@ impl SshManagerPanel {
         ctx.focus_self();
         // Navigating the tree dismisses the guided add block — it's only relevant
         // while the user is actively adding a host from the toolbar.
-        self.close_add_popover();
+        self.close_add_popover(ctx);
         let kind = self.nodes.iter().find(|n| n.id == id).map(|n| n.kind);
         match kind {
             Some(NodeKind::Server) => {
@@ -3255,7 +3539,38 @@ impl SshManagerPanel {
         .with_padding_right(8.0)
         .finish();
 
+        let query = self.add_search_query(app);
+        let search_icon = ConstrainedBox::new(Icon::Search.to_warpui_icon(muted).finish())
+            .with_width(ITEM_ICON_SIZE)
+            .with_height(ITEM_ICON_SIZE)
+            .finish();
+        let search_row = Container::new(
+            Flex::row()
+                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                .with_spacing(ITEM_ICON_TEXT_SPACING)
+                .with_main_axis_size(MainAxisSize::Max)
+                .with_child(search_icon)
+                .with_child(
+                    Shrinkable::new(
+                        1.0,
+                        self.add_search_editor
+                            .as_ref()
+                            .map(|editor| ChildView::new(editor).finish())
+                            .unwrap_or_else(|| Empty::new().finish()),
+                    )
+                    .finish(),
+                )
+                .finish(),
+        )
+        .with_horizontal_padding(12.0)
+        .with_vertical_padding(8.0)
+        .with_border(Border::top(1.0).with_border_color(divider.into()))
+        .finish();
+
         let mut body = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
+        if let Some(endpoint) = parse_typed_endpoint(&query) {
+            body.add_child(self.render_create_typed_row(&endpoint, appearance));
+        }
         body.add_child(self.render_add_action_row(
             Icon::Plus,
             crate::t!("workspace-left-panel-ssh-manager-add-blank"),
@@ -3263,14 +3578,19 @@ impl SshManagerPanel {
             SshManagerPanelAction::AddServer,
             appearance,
         ));
-        body.add_child(self.render_add_action_row(
-            Icon::Globe,
-            crate::t!("workspace-left-panel-ssh-manager-discover-tailscale"),
-            self.add_tailscale_btn.clone(),
-            SshManagerPanelAction::DiscoverTailscale,
-            appearance,
-        ));
-        body.add_child(self.render_candidates(appearance, app));
+        if self.tailscale_preview.is_none() {
+            body.add_child(self.render_add_action_row(
+                Icon::Globe,
+                crate::t!("workspace-left-panel-ssh-manager-discover-tailscale"),
+                self.add_tailscale_btn.clone(),
+                SshManagerPanelAction::DiscoverTailscale,
+                appearance,
+            ));
+        }
+        body.add_child(self.render_candidates(&query, appearance, app));
+        if let Some(preview) = &self.tailscale_preview {
+            body.add_child(self.render_tailscale_preview(preview, &query, appearance));
+        }
         let list = ConstrainedBox::new(
             ClippedScrollable::vertical(
                 self.add_popover_scroll.clone(),
@@ -3288,7 +3608,7 @@ impl SshManagerPanel {
         .with_max_height(ADD_POPOVER_LIST_MAX_HEIGHT)
         .finish();
 
-        let selected = self.add_selection.len();
+        let selected = self.add_selection.len() + self.tailscale_selection.len();
         let import_label = Text::new_inline(
             crate::t!(
                 "workspace-left-panel-ssh-manager-add-import-selected",
@@ -3347,6 +3667,7 @@ impl SshManagerPanel {
                     .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                     .with_main_axis_size(MainAxisSize::Min)
                     .with_child(header)
+                    .with_child(search_row)
                     .with_child(
                         Container::new(list)
                             .with_border(Border::top(1.0).with_border_color(divider.into()))
@@ -3423,6 +3744,7 @@ impl SshManagerPanel {
     /// (PRODUCT.md decision E keeps them visible as "Added" when unfolded).
     fn render_candidates(
         &self,
+        query: &str,
         appearance: &warp_core::ui::appearance::Appearance,
         app: &AppContext,
     ) -> Box<dyn Element> {
@@ -3498,6 +3820,12 @@ impl SshManagerPanel {
                     identity_file: _,
                     added,
                 } => {
+                    if !matches_add_search(
+                        query,
+                        &[Some(alias.as_str()), user.as_deref(), hostname.as_deref()],
+                    ) {
+                        continue;
+                    }
                     let fields = CandidateRowFields {
                         alias: &alias,
                         hostname: hostname.as_deref(),
@@ -3540,14 +3868,6 @@ impl SshManagerPanel {
         let theme = appearance.theme();
         let muted = theme.sub_text_color(theme.surface_2());
 
-        let title = Text::new_inline(
-            crate::t!("workspace-left-panel-ssh-manager-candidates-section"),
-            appearance.ui_font_family(),
-            appearance.ui_font_footnote(),
-        )
-        .with_color(muted.into())
-        .with_style(Properties::default().weight(Weight::Semibold))
-        .finish();
         let path = Text::new_inline(
             path_display.to_string(),
             appearance.monospace_font_family(),
@@ -3580,20 +3900,18 @@ impl SshManagerPanel {
             refresh_icon
         };
 
-        Container::new(
-            Flex::row()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_main_axis_size(MainAxisSize::Max)
-                .with_spacing(ITEM_ICON_TEXT_SPACING)
-                .with_child(title)
-                .with_child(Shrinkable::new(1.0, Align::new(path).right().finish()).finish())
-                .with_child(refresh_btn)
-                .finish(),
+        render_add_section_header(
+            crate::t!("workspace-left-panel-ssh-manager-candidates-section"),
+            Some(
+                Flex::row()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_spacing(ITEM_ICON_TEXT_SPACING)
+                    .with_child(Shrinkable::new(1.0, Align::new(path).right().finish()).finish())
+                    .with_child(refresh_btn)
+                    .finish(),
+            ),
+            appearance,
         )
-        .with_padding_top(10.0)
-        .with_padding_bottom(4.0)
-        .with_horizontal_padding(ITEM_PADDING_HORIZONTAL)
-        .finish()
     }
 
     /// The fold row for candidates that are already in the saved tree.
@@ -3647,6 +3965,259 @@ impl SshManagerPanel {
             ctx.dispatch_typed_action(SshManagerPanelAction::ToggleExistingCandidates);
         })
         .finish()
+    }
+
+    /// The row offered when the search holds `user@host[:port]`: creates that
+    /// host directly (also on Return).
+    fn render_create_typed_row(
+        &self,
+        endpoint: &TypedEndpoint,
+        appearance: &warp_core::ui::appearance::Appearance,
+    ) -> Box<dyn Element> {
+        let theme = appearance.theme();
+        let accent = theme.accent().into_solid();
+        let label = candidate_endpoint_label(
+            Some(endpoint.user.as_str()),
+            Some(endpoint.host.as_str()),
+            endpoint.port,
+        )
+        .unwrap_or_default();
+        let row = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(10.0)
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_child(
+                ConstrainedBox::new(Icon::Plus.to_warpui_icon(accent.into()).finish())
+                    .with_width(ITEM_ICON_SIZE)
+                    .with_height(ITEM_ICON_SIZE)
+                    .finish(),
+            )
+            .with_child(
+                Shrinkable::new(
+                    1.0,
+                    Flex::column()
+                        .with_cross_axis_alignment(CrossAxisAlignment::Start)
+                        .with_child(
+                            Text::new_inline(
+                                crate::t!("workspace-left-panel-ssh-manager-add-create-typed"),
+                                appearance.ui_font_family(),
+                                appearance.ui_font_body_large(),
+                            )
+                            .with_color(theme.main_text_color(theme.surface_2()).into())
+                            .finish(),
+                        )
+                        .with_child(
+                            Text::new_inline(
+                                label,
+                                appearance.monospace_font_family(),
+                                appearance.ui_font_footnote(),
+                            )
+                            .with_color(theme.sub_text_color(theme.surface_2()).into())
+                            .with_clip(ClipConfig::ellipsis())
+                            .finish(),
+                        )
+                        .finish(),
+                )
+                .finish(),
+            )
+            .finish();
+        Hoverable::new(self.add_create_btn.clone(), move |mouse| {
+            Container::new(row)
+                .with_vertical_padding(6.0)
+                .with_horizontal_padding(ITEM_PADDING_HORIZONTAL)
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
+                .with_background_color(coloru_with_opacity(
+                    accent,
+                    if mouse.is_hovered() { 26 } else { 16 },
+                ))
+                .finish()
+        })
+        .with_cursor(Cursor::PointingHand)
+        .on_click(|ctx, _, _| {
+            ctx.dispatch_typed_action(SshManagerPanelAction::CreateTypedHost);
+        })
+        .finish()
+    }
+
+    /// The Tailscale section of the add popover: a header, then one row per
+    /// peer matching the search. Online peers that are not saved yet can be
+    /// ticked for the bulk import; offline and saved peers are shown but not
+    /// selectable.
+    fn render_tailscale_preview(
+        &self,
+        preview: &TailscalePreview,
+        query: &str,
+        appearance: &warp_core::ui::appearance::Appearance,
+    ) -> Box<dyn Element> {
+        let theme = appearance.theme();
+        let muted = theme.sub_text_color(theme.surface_2());
+        let mut col = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
+        col.add_child(render_add_section_header(
+            crate::t!("workspace-left-panel-ssh-manager-tailscale-section"),
+            None,
+            appearance,
+        ));
+        match preview {
+            TailscalePreview::Loading => {
+                col.add_child(self.render_candidates_message(
+                    &crate::t!("workspace-left-panel-ssh-manager-tailscale-loading"),
+                    muted,
+                    appearance,
+                ));
+            }
+            TailscalePreview::Failed(error) => {
+                col.add_child(self.render_candidates_message_color(
+                    error,
+                    theme.ui_error_color(),
+                    appearance,
+                ));
+            }
+            TailscalePreview::Loaded { peers, .. } if peers.is_empty() => {
+                col.add_child(self.render_candidates_message(
+                    &crate::t!("workspace-left-panel-ssh-manager-tailscale-empty"),
+                    muted,
+                    appearance,
+                ));
+            }
+            TailscalePreview::Loaded { peers, saved_hosts } => {
+                for peer in peers {
+                    if !matches_add_search(
+                        query,
+                        &[Some(peer.hostname.as_str()), Some(peer.connect_host())],
+                    ) {
+                        continue;
+                    }
+                    let saved = saved_hosts.contains(peer.connect_host());
+                    col.add_child(self.render_tailscale_row(peer, saved, appearance));
+                }
+            }
+        }
+        col.with_main_axis_size(MainAxisSize::Min).finish()
+    }
+
+    fn render_tailscale_row(
+        &self,
+        peer: &TailscaleHost,
+        saved: bool,
+        appearance: &warp_core::ui::appearance::Appearance,
+    ) -> Box<dyn Element> {
+        let theme = appearance.theme();
+        let main = theme.main_text_color(theme.surface_2());
+        let muted = theme.sub_text_color(theme.surface_2());
+        let host = peer.connect_host().to_string();
+        let selectable = peer.online && !saved;
+        let selected = selectable && self.tailscale_selection.contains(&host);
+
+        let checkbox = if selectable {
+            render_add_checkbox(selected, appearance)
+        } else {
+            ConstrainedBox::new(Empty::new().finish())
+                .with_width(ADD_CHECKBOX_SIZE)
+                .with_height(ADD_CHECKBOX_SIZE)
+                .finish()
+        };
+        let labels = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Start)
+            .with_child(
+                Text::new_inline(
+                    peer.hostname.clone(),
+                    appearance.ui_font_family(),
+                    appearance.ui_font_body_large(),
+                )
+                .with_color(if selectable { main } else { muted }.into())
+                .with_clip(ClipConfig::ellipsis())
+                .finish(),
+            )
+            .with_child(
+                Text::new_inline(
+                    host.clone(),
+                    appearance.monospace_font_family(),
+                    appearance.ui_font_footnote(),
+                )
+                .with_color(muted.into())
+                .with_clip(ClipConfig::ellipsis())
+                .finish(),
+            )
+            .with_main_axis_size(MainAxisSize::Min)
+            .finish();
+        let status: Box<dyn Element> = if saved {
+            Text::new_inline(
+                crate::t!("workspace-left-panel-ssh-manager-candidates-added"),
+                appearance.ui_font_family(),
+                appearance.ui_font_footnote(),
+            )
+            .with_color(muted.into())
+            .finish()
+        } else {
+            let dot_color = if peer.online {
+                theme.terminal_colors().normal.green.into()
+            } else {
+                muted.into_solid()
+            };
+            Flex::row()
+                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                .with_spacing(5.0)
+                .with_child(
+                    ConstrainedBox::new(
+                        Container::new(Empty::new().finish())
+                            .with_background_color(dot_color)
+                            .with_corner_radius(CornerRadius::with_all(Radius::Percentage(50.0)))
+                            .finish(),
+                    )
+                    .with_width(6.0)
+                    .with_height(6.0)
+                    .finish(),
+                )
+                .with_child(
+                    Text::new_inline(
+                        if peer.online {
+                            crate::t!("workspace-left-panel-ssh-manager-tailscale-online")
+                        } else {
+                            crate::t!("workspace-left-panel-ssh-manager-tailscale-offline")
+                        },
+                        appearance.ui_font_family(),
+                        appearance.ui_font_footnote(),
+                    )
+                    .with_color(muted.into())
+                    .finish(),
+                )
+                .finish()
+        };
+        let row = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(10.0)
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_child(checkbox)
+            .with_child(Shrinkable::new(1.0, labels).finish())
+            .with_child(status)
+            .finish();
+
+        let state = self
+            .tailscale_row_states
+            .get(&host)
+            .cloned()
+            .unwrap_or_default();
+        let hoverable = Hoverable::new(state, move |mouse| {
+            let mut c = Container::new(row)
+                .with_vertical_padding(6.0)
+                .with_horizontal_padding(ITEM_PADDING_HORIZONTAL)
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)));
+            if mouse.is_hovered() && selectable {
+                c = c.with_background(internal_colors::fg_overlay_2(theme));
+            }
+            c.finish()
+        });
+        if !selectable {
+            return hoverable.finish();
+        }
+        hoverable
+            .with_cursor(Cursor::PointingHand)
+            .on_click(move |ctx, _, _| {
+                ctx.dispatch_typed_action(SshManagerPanelAction::ToggleTailscaleSelection {
+                    host: host.clone(),
+                });
+            })
+            .finish()
     }
 
     fn render_candidates_message(
@@ -3715,33 +4286,13 @@ impl SshManagerPanel {
         let theme = appearance.theme();
         let selected = !added && self.add_selection.contains(alias);
 
-        let accent = theme.accent().into_solid();
-        let checkbox: Box<dyn Element> = if added {
+        let checkbox = if added {
             ConstrainedBox::new(Empty::new().finish())
                 .with_width(ADD_CHECKBOX_SIZE)
                 .with_height(ADD_CHECKBOX_SIZE)
                 .finish()
         } else {
-            let mut boxed = Container::new(
-                ConstrainedBox::new(if selected {
-                    Icon::Check.to_warpui_icon(theme.background()).finish()
-                } else {
-                    Empty::new().finish()
-                })
-                .with_width(ADD_CHECKBOX_SIZE - 4.0)
-                .with_height(ADD_CHECKBOX_SIZE - 4.0)
-                .finish(),
-            )
-            .with_uniform_padding(1.0)
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)));
-            boxed = if selected {
-                boxed
-                    .with_background_color(accent)
-                    .with_border(Border::all(1.0).with_border_color(accent))
-            } else {
-                boxed.with_border(Border::all(1.0).with_border_color(muted.into()))
-            };
-            boxed.finish()
+            render_add_checkbox(selected, appearance)
         };
 
         let label_color = if added { muted } else { main };
@@ -4929,7 +5480,7 @@ impl TypedActionView for SshManagerPanel {
             SshManagerPanelAction::OpenAddPopover => self.on_open_add_popover(ctx),
             SshManagerPanelAction::CloseAddPopover => {
                 if self.adding_mode {
-                    self.close_add_popover();
+                    self.close_add_popover(ctx);
                     ctx.notify();
                 }
             }
@@ -4946,6 +5497,13 @@ impl TypedActionView for SshManagerPanel {
                 self.add_show_existing = !self.add_show_existing;
                 ctx.notify();
             }
+            SshManagerPanelAction::ToggleTailscaleSelection { host } => {
+                if !self.tailscale_selection.remove(host) {
+                    self.tailscale_selection.insert(host.clone());
+                }
+                ctx.notify();
+            }
+            SshManagerPanelAction::CreateTypedHost => self.on_create_typed_host(ctx),
             SshManagerPanelAction::AddServer => self.on_add_server(ctx),
             SshManagerPanelAction::DiscoverTailscale => self.on_discover_tailscale(ctx),
             SshManagerPanelAction::DeleteSelected => self.on_request_delete(ctx),
@@ -5385,20 +5943,26 @@ fn list_server_hosts() -> Vec<String> {
 }
 
 /// Import one discovery result atomically, including its sync-version changes.
+/// Hosts of every saved server, used to mark Tailscale peers that are already added.
+fn saved_server_hosts(conn: &mut SqliteConnection) -> anyhow::Result<HashSet<String>> {
+    let mut hosts = HashSet::new();
+    for node in SshRepository::list_nodes(conn)? {
+        if matches!(node.kind, NodeKind::Server) {
+            if let Some(info) = SshRepository::get_server(conn, &node.id)? {
+                hosts.insert(info.host);
+            }
+        }
+    }
+    Ok(hosts)
+}
+
 fn import_tailscale_hosts(
     conn: &mut SqliteConnection,
     parent: Option<&str>,
     candidates: &[TailscaleHost],
 ) -> anyhow::Result<usize> {
     conn.transaction(|conn| {
-        let mut existing = std::collections::HashSet::new();
-        for node in SshRepository::list_nodes(conn)? {
-            if matches!(node.kind, NodeKind::Server) {
-                if let Some(info) = SshRepository::get_server(conn, &node.id)? {
-                    existing.insert(info.host);
-                }
-            }
-        }
+        let mut existing = saved_server_hosts(conn)?;
         let mut count = 0usize;
         for candidate in candidates {
             let host = candidate.connect_host().to_string();
