@@ -26,6 +26,18 @@ impl ItemHighlightState {
         }
     }
 
+    /// The same state from plain flags, for rows that track hover or a
+    /// keyboard cursor themselves. Selection wins over hover.
+    pub fn from_flags(is_selected: bool, is_hovered: bool) -> Self {
+        if is_selected {
+            ItemHighlightState::Selected
+        } else if is_hovered {
+            ItemHighlightState::Hovered
+        } else {
+            ItemHighlightState::None
+        }
+    }
+
     pub fn text_and_icon_color(&self, appearance: &Appearance) -> ColorU {
         match self {
             ItemHighlightState::None => {

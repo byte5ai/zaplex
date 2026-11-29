@@ -38,6 +38,7 @@ use warpui::Action;
 use zaplex_cockpit::{heat_fill, Provider, SessionState};
 
 use crate::ui_components::icons;
+use crate::ui_components::item_highlight::ItemHighlightState;
 
 /// Fixed width of the leading status-glyph cell on a session row, so labels
 /// align into a clean column regardless of glyph metrics (`●` vs `◉` vs `◦`).
@@ -80,8 +81,8 @@ pub const ROW_H_PADDING: f32 = 6.0;
 pub const METER_LABEL_WIDTH: f32 = 38.0;
 
 /// Wraps one already-assembled row LINE as an interactive row surface: row
-/// padding, control radius, and — when `hovered` — the shared `fg_overlay_1`
-/// hover fill. The ONE hover grammar for host and session rows; pass
+/// padding, control radius, and — when `hovered` — the hover fill every
+/// sidebar list shares ([`ItemHighlightState`]). The ONE hover grammar for host and session rows; pass
 /// `hovered = false` for a non-interactive sibling so its text still aligns
 /// with the interactive rows around it. (Polish audit 2026-07-18: a row that
 /// hovers as a text-width sliver, or not at all, is exactly the inconsistency
@@ -91,15 +92,15 @@ pub fn hover_row(
     hovered: bool,
     appearance: &Appearance,
 ) -> Box<dyn Element> {
-    let theme = appearance.theme();
     let mut c = Container::new(line)
         .with_padding_top(ROW_V_PADDING)
         .with_padding_bottom(ROW_V_PADDING)
         .with_padding_left(ROW_H_PADDING)
         .with_padding_right(ROW_H_PADDING)
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(CONTROL_RADIUS)));
-    if hovered {
-        c = c.with_background(internal_colors::fg_overlay_1(theme));
+    if let Some(fill) = ItemHighlightState::from_flags(false, hovered).background_color(appearance)
+    {
+        c = c.with_background(fill);
     }
     c.finish()
 }

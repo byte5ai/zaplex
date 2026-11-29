@@ -3,6 +3,7 @@ use crate::ai::conversation_status_ui::{render_status_element, STATUS_ELEMENT_PA
 use crate::appearance::Appearance;
 use crate::menu::Menu;
 use crate::ui_components::icons::Icon;
+use crate::ui_components::item_highlight::ItemHighlightState;
 use crate::ui_components::menu_button::{icon_button_with_context_menu, MenuDirection};
 use crate::util::time_format::format_approx_duration_from_now_utc;
 use crate::util::truncation::truncate_from_end;
@@ -269,12 +270,13 @@ pub fn render_item(props: ItemProps<'_>, app: &AppContext) -> Box<dyn Element> {
             .with_horizontal_padding(12.)
             .with_padding_top(8.);
 
-        let container = if is_focused_conversation {
-            container.with_background(theme.surface_overlay_2())
-        } else if is_selected || !matches!(overflow_menu_display, OverflowMenuDisplay::Closed) {
-            container.with_background(theme.surface_overlay_1())
-        } else {
-            container
+        let highlight = ItemHighlightState::from_flags(
+            is_focused_conversation,
+            is_selected || !matches!(overflow_menu_display, OverflowMenuDisplay::Closed),
+        );
+        let container = match highlight.background_color(appearance) {
+            Some(fill) => container.with_background(fill),
+            None => container,
         };
 
         let mut stack = Stack::new().with_child(container.finish());

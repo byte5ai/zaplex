@@ -25,6 +25,7 @@ use crate::editor::{
     EditorOptions, EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys,
     PropagateHorizontalNavigationKeys, TextOptions,
 };
+use crate::ui_components::item_highlight::ItemHighlightState;
 use crate::view_components::dropdown::{Dropdown, DropdownItem};
 
 const PANEL_PADDING: f32 = 8.0;
@@ -472,15 +473,8 @@ impl SkillManagerPanel {
         let position_id = Self::skill_row_position_id(&duplicate.path);
         let state = self.row_mouse_state_for(&duplicate.path);
         let row = Hoverable::new(state, move |mouse| {
-            let background = if is_selected && mouse.is_hovered() {
-                Some(internal_colors::fg_overlay_4(theme))
-            } else if is_selected {
-                Some(internal_colors::fg_overlay_3(theme))
-            } else if mouse.is_hovered() {
-                Some(internal_colors::fg_overlay_2(theme))
-            } else {
-                None
-            };
+            let background = ItemHighlightState::from_flags(is_selected, mouse.is_hovered())
+                .background_color(appearance);
             // Outer Flex::row uses MainAxisSize::Max to fill panel width,
             // avoid Container shrinking to natural content width causing highlight's right whitespace.
             let content = Flex::row()
