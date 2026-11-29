@@ -1,4 +1,7 @@
-use super::{attention_inbox_binding, ATTENTION_INBOX_DEFAULTS};
+use super::{
+    attention_inbox_binding, ATTENTION_INBOX_DEFAULTS, JUMP_TO_NEXT_WAITING_DEFAULTS,
+    NEW_AGENT_SPAWN_CARD_DEFAULTS,
+};
 use crate::util::bindings::{custom_tag_to_keystroke, open_repository_keystroke, CustomAction};
 use warpui::keymap::{Keystroke, Trigger};
 use warpui::platform::OperatingSystem;
@@ -44,4 +47,36 @@ fn attention_inbox_default_does_not_shadow_repository_shortcuts() {
             );
         });
     });
+}
+
+#[test]
+fn agent_shortcut_defaults_parse_and_stay_apart_from_inbox_and_repository() {
+    for platform in [
+        OperatingSystem::Mac,
+        OperatingSystem::Linux,
+        OperatingSystem::Windows,
+    ] {
+        let pick = |defaults: &super::PerPlatformKeystroke| match platform {
+            OperatingSystem::Mac => defaults.mac,
+            _ => defaults.linux_and_windows,
+        };
+        let parse = |key: &str| {
+            Keystroke::parse(key).expect("every default shortcut must parse on every platform")
+        };
+        let inbox = parse(pick(&ATTENTION_INBOX_DEFAULTS));
+        let next_waiting = parse(pick(&JUMP_TO_NEXT_WAITING_DEFAULTS));
+        let new_agent = parse(pick(&NEW_AGENT_SPAWN_CARD_DEFAULTS));
+        let repository = open_repository_keystroke(platform).unwrap();
+        for shortcut in [&next_waiting, &new_agent] {
+            assert_ne!(
+                shortcut, &inbox,
+                "shadows the attention inbox on {platform:?}"
+            );
+            assert_ne!(
+                shortcut, &repository,
+                "shadows the repository picker on {platform:?}"
+            );
+        }
+        assert_ne!(next_waiting, new_agent);
+    }
 }

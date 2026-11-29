@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.5.0] — 2026-11-29
+
+- Neue Tastenkürzel: ⌃⌘N öffnet „Neuer Agent…“, ⌃⌘J springt von überall zur nächsten wartenden Session (unter Linux/Windows Strg-Umschalt-N/J); der Tooltip des Wartesignals nennt sie und das Kürzel für „Offene Punkte“. Die Hover-Hervorhebung der Sidebar-Icons sitzt jetzt immer auf dem richtigen Icon (#814).
+
 ## [1.4.5] — 2026-11-29
 
 - Ruhigere Terminal-Panes: Das Fokus-Dreieck erscheint nur noch in geteilten Tabs, wo es zeigt, welches Terminal Tab-Befehle erhält; der Block „Neue Terminal-Session“ erscheint nur in den ersten drei Sessions; der Hinweis unter der Eingabe heißt „neue Agent-Unterhaltung“ statt „neue /agent-Unterhaltung“ (#814).
