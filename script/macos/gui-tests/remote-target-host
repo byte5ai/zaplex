@@ -29,7 +29,7 @@ def run(args):
 def main():
     assert os.environ["GITHUB_REF"] == "refs/heads/main"
     assert os.geteuid() == 0
-    bore = Path(sys.argv[1])
+    bore, daemon = (Path(argument) for argument in sys.argv[1:3])
     run_id = os.environ["GITHUB_RUN_ID"]
     assert run_id.isdecimal()
     relay = os.environ["REMOTE_TARGET_RELAY"]
@@ -55,7 +55,11 @@ def main():
     ssh.mkdir(mode=0o700)
     (ssh / "authorized_keys").write_text(client_key + "\n")
     (ssh / "authorized_keys").chmod(0o600)
-    for path in (ssh, ssh / "authorized_keys"):
+    # The relay is too slow for the daemon; the explore job verifies this copy.
+    staged = home / SCRIPT["STAGED_ARCHIVE"]
+    staged.write_bytes(daemon.read_bytes())
+    staged.chmod(0o600)
+    for path in (ssh, ssh / "authorized_keys", staged):
         os.chown(path, account.pw_uid, account.pw_gid)
 
     # Separate daemon on loopback only; the relay tunnel is its sole way in.

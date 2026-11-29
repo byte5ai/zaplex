@@ -6,6 +6,9 @@ GitHub-gehosteten Ubuntu-Runner mit frischem Benutzer `tester` und eigenem
 `sshd` auf Loopback, erreichbar über den TCP-Relay `bore.pub`. Beide Jobs leiten
 die Relay-Ports per HMAC aus einem gemeinsamen Secret und der Run-ID ab; die
 macOS-Seite prüft den gepinnten Host-Schlüssel (`StrictHostKeyChecking yes`).
+Der Relay ist für den Daemon zu langsam; der Linux-Job legt deshalb das
+Daemon-Archiv des geprüften Batches bereit, und die macOS-Seite prüft es per
+SHA-256 gegen das DMG-Bundle, bevor sie es entpackt.
 Er verwendet den bestehenden DMG und dessen
 passenden Linux-Daemon; kein erneuter App- oder Daemon-Build. Der SSH-Alias
 `zaplex-test` lässt sich über „Add a host“ aus der SSH-Konfiguration importieren.
