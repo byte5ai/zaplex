@@ -183,8 +183,6 @@ impl AtContextMenuDisabledReason {
     }
 }
 
-const AT_CONTEXT_TOOLTIP: &str = "Attach context";
-
 const BLURRED_OPACITY: Opacity = 50;
 
 // Threshold calculation that estimates the width needed for the profile/model selector
@@ -356,7 +354,7 @@ impl UniversalDeveloperInputButtonBar {
         let at_button_view = ctx.add_typed_action_view(|_ctx| {
             ActionButton::new("", PromptIconButtonTheme::new(false))
                 .with_icon(Icon::AtSign)
-                .with_tooltip(AT_CONTEXT_TOOLTIP)
+                .with_tooltip(crate::t!("terminal-input-attach-context"))
                 .with_size(button_size)
                 .with_disabled_theme(UDIDisabledButtonTheme)
                 .with_tooltip_alignment(TooltipAlignment::Left)
@@ -688,7 +686,7 @@ impl UniversalDeveloperInputButtonBar {
             button.set_tooltip(
                 disable_reason
                     .map(|reason| reason.tooltip_text())
-                    .or(Some(AT_CONTEXT_TOOLTIP.to_string())),
+                    .or(Some(crate::t!("terminal-input-attach-context"))),
                 ctx,
             );
             ctx.notify();
@@ -962,7 +960,7 @@ fn build_renderable_option_config(
             },
             label: None,
             tooltip: Some(tooltip_config(
-                "Terminal",
+                crate::t!("terminal-input-mode-terminal"),
                 Some(terminal_mode_tooltip_subtext(terminal_keybindings)),
                 app,
             )),
@@ -977,7 +975,7 @@ fn build_renderable_option_config(
             },
             label: None,
             tooltip: Some(tooltip_config(
-                "Agent Mode",
+                crate::t!("terminal-input-mode-agent"),
                 Some(agent_mode_tooltip_subtext(terminal_keybindings)),
                 app,
             )),
@@ -992,11 +990,11 @@ fn build_renderable_option_config(
             label: Some(LabelConfig {
                 label: if !input_model.as_ref(app).is_input_type_locked() && ui_state.is_input_empty
                 {
-                    "Auto".into()
+                    crate::t!("terminal-input-autodetect-auto").into()
                 } else if input_model.as_ref(app).is_ai_input_enabled() {
-                    "Agent".into()
+                    crate::t!("terminal-input-autodetect-agent").into()
                 } else {
-                    "Shell".into()
+                    crate::t!("terminal-input-autodetect-shell").into()
                 },
                 width_override: Some(30.),
                 color: if ui_state.is_input_empty {
@@ -1055,7 +1053,11 @@ fn agent_mode_tooltip_subtext(terminal_keybindings: &TerminalKeybindings) -> Str
         return AGENT_MODE_TOOLTIP_PREFIX.into();
     };
 
-    format!("{keybinding} or {AGENT_MODE_TOOLTIP_PREFIX}")
+    crate::t!(
+        "terminal-input-mode-shortcut-or",
+        shortcut = keybinding.to_string(),
+        alternative = AGENT_MODE_TOOLTIP_PREFIX
+    )
 }
 
 fn terminal_mode_tooltip_subtext(terminal_keybindings: &TerminalKeybindings) -> String {
@@ -1064,7 +1066,11 @@ fn terminal_mode_tooltip_subtext(terminal_keybindings: &TerminalKeybindings) -> 
         return TERMINAL_MODE_TOOLTIP_PREFIX.into();
     };
 
-    format!("{keybinding} or {TERMINAL_MODE_TOOLTIP_PREFIX}")
+    crate::t!(
+        "terminal-input-mode-shortcut-or",
+        shortcut = keybinding.to_string(),
+        alternative = TERMINAL_MODE_TOOLTIP_PREFIX
+    )
 }
 
 fn build_new_renderable_option_config(
@@ -1110,7 +1116,7 @@ fn build_new_renderable_option_config(
                 icon_color: fg_color,
                 label: None,
                 tooltip: Some(tooltip_config(
-                    "Terminal",
+                    crate::t!("terminal-input-mode-terminal"),
                     Some(terminal_mode_tooltip_subtext(terminal_keybindings)),
                     app,
                 )),
@@ -1126,7 +1132,7 @@ fn build_new_renderable_option_config(
                 icon_color: fg_color,
                 label: None,
                 tooltip: Some(tooltip_config(
-                    "Agent Mode",
+                    crate::t!("terminal-input-mode-agent"),
                     Some(agent_mode_tooltip_subtext(terminal_keybindings)),
                     app,
                 )),
