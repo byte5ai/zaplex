@@ -627,3 +627,167 @@ fn merged_multi_agent_row_takes_the_session_tone() {
         other => panic!("expected the merged project row, got {other:?}"),
     }
 }
+
+fn nav_host(availability: HostAvailability) -> HostNode {
+    HostNode {
+        host: "host-a".to_string(),
+        is_local: false,
+        host_id: Some("host-a".to_string()),
+        availability,
+        inventory_status: AgentInventoryStatus::Ready,
+        registry_node_id: None,
+        projects: Vec::new(),
+        needs_me: 0,
+    }
+}
+
+/// Host → project → single-agent leaf `c`, then one PTY with agents `a` and `b`.
+fn nav_fixture(host: &HostNode, agents: &[SessionSnapshot]) -> Vec<NavEntry> {
+    let rows = project_tree_rows(
+        "proj",
+        group_project_sessions(false, Some("host-a"), agents),
+        "host-a\u{1f}/work/proj".to_string(),
+        true,
+        |_| true,
+        |_: &SessionSnapshot| false,
+    );
+    nav_entries(&[HostLayout {
+        host,
+        ident: "host-a".to_string(),
+        expanded: true,
+        rows,
+    }])
+}
+
+fn nav_agents() -> [SessionSnapshot; 3] {
+    [
+        in_one_pty(tree_agent(
+            "a",
+            "/work/proj",
+            Some("main"),
+            SessionState::Active,
+        )),
+        in_one_pty(tree_agent(
+            "b",
+            "/work/proj",
+            Some("main"),
+            SessionState::Idle,
+        )),
+        tree_agent("c", "/work/proj", Some("feat/x"), SessionState::Idle),
+    ]
+}
+
+fn nav_kind(row: &CockpitNavRow) -> &'static str {
+    match row {
+        CockpitNavRow::Host(_) => "host",
+        CockpitNavRow::Project(_) => "project",
+        CockpitNavRow::Session(_) => "session",
+        CockpitNavRow::Agent(_) => "agent",
+    }
+}
+
+#[test]
+fn keyboard_rows_follow_the_visible_tree_and_only_reachable_agents_attach() {
+    let agents = nav_agents();
+    let host = nav_host(HostAvailability::Available);
+    let entries = nav_fixture(&host, &agents);
+    let shape: Vec<_> = entries
+        .iter()
+        .map(|entry| (nav_kind(&entry.row), entry.depth, entry.expanded))
+        .collect();
+    assert_eq!(
+        shape,
+        vec![
+            ("host", 0, Some(true)),
+            ("project", 1, Some(true)),
+            ("agent", 2, None),
+            ("session", 2, Some(true)),
+            ("agent", 3, None),
+            ("agent", 3, None),
+        ]
+    );
+    for entry in entries
+        .iter()
+        .filter(|entry| matches!(entry.row, CockpitNavRow::Agent(_)))
+    {
+        assert!(matches!(
+            entry.attach,
+            Some(WorkspaceAction::AttachFleetSession { ref host_id, .. })
+                if host_id.as_deref() == Some("host-a")
+        ));
+    }
+
+    let unverified = nav_host(HostAvailability::Unverified);
+    assert!(
+        nav_fixture(&unverified, &agents)
+            .iter()
+            .all(|entry| entry.attach.is_none()),
+        "agents on a host that cannot be routed must not attach from the keyboard"
+    );
+}
+
+#[test]
+fn up_and_down_clamp_and_start_at_the_first_row() {
+    let agents = nav_agents();
+    let host = nav_host(HostAvailability::Available);
+    let entries = nav_fixture(&host, &agents);
+    let first = entries[0].row.clone();
+    let last = entries[entries.len() - 1].row.clone();
+    assert_eq!(cursor_step(&entries, None, true), Some(first.clone()));
+    assert_eq!(cursor_step(&entries, Some(&first), false), Some(first));
+    assert_eq!(cursor_step(&entries, Some(&last), true), Some(last));
+    assert_eq!(
+        cursor_step(&entries, Some(&entries[1].row), true),
+        Some(entries[2].row.clone())
+    );
+    assert_eq!(cursor_step(&[], None, true), None);
+}
+
+#[test]
+fn left_and_right_fold_groups_and_walk_between_parent_and_child() {
+    let agents = nav_agents();
+    let host = nav_host(HostAvailability::Available);
+    let entries = nav_fixture(&host, &agents);
+    let leaf_c = &entries[2].row;
+    let session = &entries[3].row;
+    let agent_a = &entries[4].row;
+
+    assert_eq!(
+        cursor_expand_step(&entries, Some(agent_a), false),
+        CursorMove::MoveTo(session.clone()),
+        "Left on an agent moves to its session"
+    );
+    assert_eq!(
+        cursor_expand_step(&entries, Some(session), false),
+        CursorMove::Toggle(session.clone()),
+        "Left on an open group folds it"
+    );
+    assert_eq!(
+        cursor_expand_step(&entries, Some(session), true),
+        CursorMove::MoveTo(agent_a.clone()),
+        "Right on an open group enters its first child"
+    );
+    assert_eq!(
+        cursor_expand_step(&entries, Some(leaf_c), true),
+        CursorMove::Stay
+    );
+    assert_eq!(
+        cursor_expand_step(&entries, Some(leaf_c), false),
+        CursorMove::MoveTo(entries[1].row.clone()),
+        "a single-agent leaf belongs to the project"
+    );
+
+    let mut collapsed = nav_fixture(&host, &agents);
+    collapsed.truncate(1);
+    collapsed[0].expanded = Some(false);
+    let host_row = collapsed[0].row.clone();
+    assert_eq!(
+        cursor_expand_step(&collapsed, Some(&host_row), true),
+        CursorMove::Toggle(host_row.clone())
+    );
+    assert_eq!(
+        cursor_expand_step(&collapsed, Some(&host_row), false),
+        CursorMove::Stay,
+        "a collapsed root has no parent"
+    );
+}
