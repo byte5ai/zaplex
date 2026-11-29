@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.9.4] — 2026-11-29
+
+- Bestätigungen im Verbindungen-Panel (Host/Ordner löschen, Session beenden): Esc bricht ab, Enter bestätigt; der Dialograhmen hat jetzt eine gemeinsame Knopfleiste (Abbrechen links, Bestätigen rechts, destruktive Aktionen rot) für die folgenden Dialoge (#813).
+
 ## [1.9.3] — 2026-11-29
 
 - Einheitliche Zeilen-Hervorhebung in der Sidebar: KI-Sessions, KI-Konten, Verbindungen, Server-Dateien, Skills und Agent-Unterhaltungen nutzen dieselbe Hover- und Auswahlfläche wie Dateibaum und Suche (#813).

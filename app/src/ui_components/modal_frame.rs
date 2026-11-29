@@ -21,15 +21,18 @@ use pathfinder_color::ColorU;
 use pathfinder_geometry::vector::vec2f;
 use warpui::elements::{
     Align, Border, ChildAnchor, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
-    Dismiss, DropShadow, Element, Flex, MainAxisSize, OffsetPositioning, ParentAnchor,
-    ParentElement, ParentOffsetBounds, Radius, Shrinkable, Stack, Text,
+    Dismiss, DropShadow, Element, Flex, MainAxisAlignment, MainAxisSize, OffsetPositioning,
+    ParentAnchor, ParentElement, ParentOffsetBounds, Radius, Shrinkable, Stack, Text,
 };
 use warpui::fonts::{Properties, Weight};
+use warpui::keymap::{ContextPredicate, FixedBinding};
 use warpui::{Action, AppContext};
 
 use crate::appearance::Appearance;
 use crate::ui_components::icons::Icon;
-use crate::view_components::action_button::{ActionButton, ButtonSize, PaneHeaderTheme};
+use crate::view_components::action_button::{
+    ActionButton, ButtonSize, DangerPrimaryTheme, NakedTheme, PaneHeaderTheme, PrimaryTheme,
+};
 
 /// The one corner radius for every modal card. Unified from the old split
 /// (`Modal`/`Dialog` = 8, cockpit = 10) to the premium cockpit value.
@@ -43,6 +46,17 @@ pub const MODAL_WIDTH_WIDE: f32 = 480.0;
 
 /// Uniform interior padding of a modal card.
 pub const MODAL_PADDING: f32 = 24.0;
+
+/// Gap between the footer buttons.
+pub const MODAL_FOOTER_SPACING: f32 = 8.0;
+
+/// What the confirming footer button does; a destructive action carries the
+/// danger style, every other one the primary style.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ConfirmKind {
+    Default,
+    Destructive,
+}
 
 /// Title size in a modal header (unified from spawn 20 / inbox 16).
 pub const MODAL_TITLE_SIZE: f32 = 18.0;
@@ -72,6 +86,53 @@ pub fn close_button<A: Action + Clone + 'static>(action: A) -> ActionButton {
         .with_icon(Icon::X)
         .with_size(ButtonSize::Small)
         .on_click(move |ctx| ctx.dispatch_typed_action(action.clone()))
+}
+
+/// The one footer Cancel button: quiet, so the confirming action carries the
+/// weight.
+pub fn cancel_button<A: Action + Clone + 'static>(
+    label: impl Into<std::borrow::Cow<'static, str>>,
+    action: A,
+) -> ActionButton {
+    ActionButton::new(label, NakedTheme)
+        .on_click(move |ctx| ctx.dispatch_typed_action(action.clone()))
+}
+
+/// The one confirming footer button, styled by [`ConfirmKind`].
+pub fn confirm_button<A: Action + Clone + 'static>(
+    label: impl Into<std::borrow::Cow<'static, str>>,
+    kind: ConfirmKind,
+    action: A,
+) -> ActionButton {
+    let button = match kind {
+        ConfirmKind::Default => ActionButton::new(label, PrimaryTheme),
+        ConfirmKind::Destructive => ActionButton::new(label, DangerPrimaryTheme),
+    };
+    button.on_click(move |ctx| ctx.dispatch_typed_action(action.clone()))
+}
+
+/// The one modal footer: right-aligned, Cancel first, the confirming action
+/// last, so the confirming button always sits in the same corner.
+pub fn modal_footer(cancel: Box<dyn Element>, confirm: Box<dyn Element>) -> Box<dyn Element> {
+    Flex::row()
+        .with_main_axis_alignment(MainAxisAlignment::End)
+        .with_spacing(MODAL_FOOTER_SPACING)
+        .with_child(cancel)
+        .with_child(confirm)
+        .finish()
+}
+
+/// The key contract of a confirmation modal: Escape cancels, Enter confirms.
+/// `context` must hold only while the confirmation is open.
+pub fn confirmation_bindings<A: Action + Clone>(
+    cancel: A,
+    confirm: A,
+    context: ContextPredicate,
+) -> [FixedBinding; 2] {
+    [
+        FixedBinding::new("escape", cancel, context.clone()),
+        FixedBinding::new("enter", confirm, context),
+    ]
 }
 
 /// The one modal header: `title` (+ optional `subtitle`) resting on the left, a
