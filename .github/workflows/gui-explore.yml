@@ -97,7 +97,8 @@ jobs:
     runs-on: ubuntu-24.04
     # Hang protection only; the target stops once the explore job's cleanup marks it finished.
     timeout-minutes: 120
-    permissions: {}
+    permissions:
+      actions: read
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -113,6 +114,13 @@ jobs:
             https://github.com/ekzhang/bore/releases/download/v0.6.0/bore-v0.6.0-x86_64-unknown-linux-musl.tar.gz
           echo "e484d1e3acba77169b773f31a5bfb34192d4b660f44a094a658a2522cd2270f7  $dir/bore.tar.gz" | sha256sum -c -
           tar -xzf "$dir/bore.tar.gz" -C "$dir" bore
+      - name: Fetch daemon archive of the verified batch
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: zap-remote-server-linux-x86_64
+          path: ${{ runner.temp }}/daemon
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.artifact_run_id }}
       - name: Serve isolated target through the relay
         env:
           REMOTE_TARGET_RELAY: bore.pub
@@ -122,6 +130,7 @@ jobs:
         run: >-
           sudo --preserve-env=GITHUB_REF,GITHUB_RUN_ID,RUNNER_TEMP,REMOTE_TARGET_RELAY,REMOTE_TARGET_PORT_SECRET,REMOTE_TARGET_HOST_KEY,REMOTE_TARGET_CLIENT_PUBKEY
           python3 script/macos/gui-tests/remote-target-host "$RUNNER_TEMP/bore/bore"
+          "$RUNNER_TEMP/daemon/zap-remote-server-linux-x86_64.tar.gz"
 
   explore:
     needs: verify
