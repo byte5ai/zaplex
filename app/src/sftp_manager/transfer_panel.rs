@@ -137,11 +137,12 @@ fn render_state_label(
             source_kept,
         } => (
             partial_state_label(*transferred, *published, *skipped, *source_kept),
-            theme.ui_warning_color().into(),
+            // Amber is reserved for "waiting on you"; the label carries the warning.
+            theme.main_text_color(theme.surface_2()).into_solid().into(),
         ),
         TransferState::CompletedWithWarning(warning) => (
             completed_warning_label(warning),
-            theme.ui_warning_color().into(),
+            theme.main_text_color(theme.surface_2()).into_solid().into(),
         ),
         TransferState::Failed(_) => (
             crate::t!("fm-transfer-failed").to_string(),

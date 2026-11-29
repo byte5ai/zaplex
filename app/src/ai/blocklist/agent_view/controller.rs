@@ -1032,7 +1032,12 @@ fn exit_confirmation_message(
         MessageItem::keystroke(keystroke),
         MessageItem::text(text),
     ])
-    .with_text_color(appearance.theme().ansi_fg_red())
+    .with_text_color(
+        appearance
+            .theme()
+            .sub_text_color(appearance.theme().background())
+            .into_solid(),
+    )
 }
 
 fn new_conversation_keybinding_confirmation_message(

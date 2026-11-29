@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.4.3] — 2026-11-29
+
+- Farben mit eindeutiger Bedeutung: Der Agent-Modus in der Eingabe ist magenta statt amber, Transfer-Warnungen nutzen nicht mehr die Wartefarbe, ein Tastenkonflikt wird rot statt amber umrandet, die Claude-Markierung ist lehmfarben statt rot neben dem 85-%-Balken, und „Strg-C erneut zum Beenden“ ist neutral statt rot (#810).
+
 ## [1.4.2] — 2026-11-29
 
 - Cloud-Sync nur noch über GitHub Gist: Das aus dem Zap-Fork geerbte Gitee-Backend und die Plattformauswahl entfallen; ein gespeichertes Gitee fällt auf GitHub zurück (#831).

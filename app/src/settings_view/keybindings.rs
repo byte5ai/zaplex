@@ -299,7 +299,8 @@ impl KeybindingRow {
                 if has_conflicting_binding {
                     keyshortcut = keyshortcut.with_style(UiComponentStyles {
                         border_width: Some(2.),
-                        border_color: Some(themes::theme::Fill::warn().into()),
+                        // A conflict is an error; amber is reserved for "waiting on you".
+                        border_color: Some(themes::theme::Fill::error().into()),
                         ..Default::default()
                     });
                 }

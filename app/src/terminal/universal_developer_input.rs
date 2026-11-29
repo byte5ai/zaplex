@@ -971,7 +971,7 @@ fn build_renderable_option_config(
         InputToggleMode::AgentMode => RenderableOptionConfig {
             icon_path: Icon::AgentMode.into(),
             icon_color: if is_selected {
-                theme.terminal_colors().normal.yellow.into()
+                theme.terminal_colors().normal.magenta.into()
             } else {
                 theme.sub_text_color(theme.surface_1()).into_solid()
             },
@@ -1002,7 +1002,7 @@ fn build_renderable_option_config(
                 color: if ui_state.is_input_empty {
                     theme.main_text_color(theme.background()).into_solid()
                 } else if input_model.as_ref(app).is_ai_input_enabled() {
-                    theme.terminal_colors().normal.yellow.into()
+                    theme.terminal_colors().normal.magenta.into()
                 } else {
                     theme.terminal_colors().normal.blue.into()
                 },
@@ -1011,7 +1011,7 @@ fn build_renderable_option_config(
                 if !input_model.as_ref(app).is_input_type_locked() && ui_state.is_input_empty {
                     theme.main_text_color(theme.surface_1()).into_solid()
                 } else if input_model.as_ref(app).is_ai_input_enabled() {
-                    theme.terminal_colors().normal.yellow.into()
+                    theme.terminal_colors().normal.magenta.into()
                 } else {
                     theme.terminal_colors().normal.blue.into()
                 }
@@ -1118,7 +1118,7 @@ fn build_new_renderable_option_config(
             }
         }
         InputToggleMode::AgentMode => {
-            let accent_color = theme.terminal_colors().normal.yellow.into();
+            let accent_color = theme.terminal_colors().normal.magenta.into();
             let (fg_color, bg_color) = compute_colors(InputType::AI, accent_color);
 
             RenderableOptionConfig {
