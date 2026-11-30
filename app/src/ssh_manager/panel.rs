@@ -66,6 +66,7 @@ use crate::cockpit::tailscale::TailscaleHost;
 use crate::editor::{
     EditorView, Event as EditorEvent, SingleLineEditorOptions, TextColors, TextOptions,
 };
+use crate::menu::{Event as MenuEvent, Menu, MenuItem, MenuItemFields};
 use crate::pane_group::{PaneConfiguration, PaneConfigurationEvent};
 use crate::remote_server::manager::{RemoteServerManager, RemoteServerManagerEvent};
 use crate::remote_server::session_inventory::RoutedDaemonSession;
@@ -96,9 +97,6 @@ const FOLDER_DEPTH_INDENT: f32 = 16.0;
 const PANEL_HORIZONTAL_PADDING: f32 = 8.0;
 
 const CONTEXT_MENU_WIDTH: f32 = 200.0;
-const CONTEXT_MENU_ITEM_PADDING_V: f32 = 7.0;
-const CONTEXT_MENU_ITEM_PADDING_H: f32 = 12.0;
-const MAX_CONTEXT_MENU_ITEMS: usize = 7;
 const SSH_PANEL_POSITION_ID: &str = "ssh_manager_panel_root";
 const ADD_HOST_BUTTON_POSITION_ID: &str = "ssh_manager_add_host_button";
 /// Fixed size of the "Add a host" popover: it floats over the saved tree and
@@ -745,26 +743,6 @@ pub fn init(app: &mut AppContext) {
             SshManagerPanelAction::OpenFocusedContextMenu,
             id!("SshManagerPanelNavigation"),
         ),
-        FixedBinding::new(
-            "up",
-            SshManagerPanelAction::ContextMenuHighlightPrevious,
-            id!("SshManagerPanelContextMenu"),
-        ),
-        FixedBinding::new(
-            "down",
-            SshManagerPanelAction::ContextMenuHighlightNext,
-            id!("SshManagerPanelContextMenu"),
-        ),
-        FixedBinding::new(
-            "enter",
-            SshManagerPanelAction::ContextMenuActivateHighlighted,
-            id!("SshManagerPanelContextMenu"),
-        ),
-        FixedBinding::new(
-            "escape",
-            SshManagerPanelAction::DismissContextMenu,
-            id!("SshManagerPanelContextMenu"),
-        ),
     ]);
     app.register_fixed_bindings(modal_frame::confirmation_bindings(
         SshManagerPanelAction::CancelDelete,
@@ -801,9 +779,6 @@ pub enum SshManagerPanelAction {
     DeleteFocused,
     /// Shift-F10: open the focused row's context menu from the keyboard.
     OpenFocusedContextMenu,
-    ContextMenuHighlightPrevious,
-    ContextMenuHighlightNext,
-    ContextMenuActivateHighlighted,
     /// Toolbar button: always creates a folder at the root level.
     AddRootFolder,
     /// Context menu: the parent is determined by context.
@@ -1198,9 +1173,8 @@ pub struct SshManagerPanel {
 
     context_menu_position: Option<Vector2F>,
     context_menu_target: Option<String>,
-    context_menu_item_states: Vec<MouseStateHandle>,
-    /// Keyboard highlight inside the open context menu.
-    context_menu_highlight: Option<usize>,
+    /// The shared app menu, filled with the target's entries on open.
+    context_menu: ViewHandle<Menu<SshManagerPanelAction>>,
     /// A delete awaiting confirmation, including the exact hosts and credentials
     /// affected. The impact is captured before the shared modal is
     /// shown, so the user never confirms an opaque folder-wide deletion.
@@ -1330,6 +1304,22 @@ impl SshManagerPanel {
         ctx: &mut ViewContext<Self>,
     ) -> Self {
         let candidates = ctx.add_model(|_| CandidatesViewModel::new());
+        let context_menu = ctx.add_typed_action_view(|_| {
+            Menu::new()
+                .prevent_interaction_with_other_elements()
+                .with_drop_shadow()
+                .with_width(CONTEXT_MENU_WIDTH)
+        });
+        ctx.subscribe_to_view(&context_menu, |me, _, event, ctx| {
+            if let MenuEvent::Close { via_select_item } = event {
+                me.on_dismiss_context_menu(ctx);
+                // A chosen entry may have moved focus on purpose (e.g. into
+                // the rename field); only a plain dismissal returns it here.
+                if !via_select_item {
+                    ctx.focus_self();
+                }
+            }
+        });
         let delete_confirm_close_btn =
             ctx.add_view(|_| modal_frame::close_button(SshManagerPanelAction::CancelDelete));
         let delete_confirm_cancel_btn = ctx.add_typed_action_view(|_| {
@@ -1417,10 +1407,7 @@ impl SshManagerPanel {
             end_confirm_close_btn,
             end_confirm_cancel_btn,
             end_confirm_confirm_btn,
-            context_menu_highlight: None,
-            context_menu_item_states: (0..MAX_CONTEXT_MENU_ITEMS)
-                .map(|_| MouseStateHandle::default())
-                .collect(),
+            context_menu,
             rename_state: None,
             candidates,
             candidate_row_states: HashMap::new(),
@@ -3320,15 +3307,38 @@ impl SshManagerPanel {
         }
         self.context_menu_target = target;
         self.context_menu_position = Some(position);
-        self.context_menu_highlight = None;
+        let items = self.context_menu_menu_items(ctx);
+        self.context_menu
+            .update(ctx, |menu, ctx| menu.set_items(items, ctx));
+        ctx.focus(&self.context_menu);
         ctx.notify();
     }
 
     fn on_dismiss_context_menu(&mut self, ctx: &mut ViewContext<Self>) {
         self.context_menu_position = None;
         self.context_menu_target = None;
-        self.context_menu_highlight = None;
+        self.context_menu
+            .update(ctx, |menu, ctx| menu.set_items(Vec::new(), ctx));
         ctx.notify();
+    }
+
+    /// The target's entries as shared menu items; Delete in the danger tone.
+    fn context_menu_menu_items(&self, app: &AppContext) -> Vec<MenuItem<SshManagerPanelAction>> {
+        let danger = warp_core::ui::appearance::Appearance::as_ref(app)
+            .theme()
+            .ansi_fg_red();
+        self.context_menu_items()
+            .into_iter()
+            .map(|(label, action)| {
+                let destructive = matches!(action, SshManagerPanelAction::DeleteSelected);
+                let item = MenuItemFields::new(label).with_on_select_action(action);
+                if destructive {
+                    item.with_override_text_color(danger).into_item()
+                } else {
+                    item.into_item()
+                }
+            })
+            .collect()
     }
 
     fn focused_node_row(&self) -> Option<String> {
@@ -3376,34 +3386,8 @@ impl SshManagerPanel {
             .map(|row| vec2f(row.min_x() + ITEM_PADDING_HORIZONTAL, row.max_y()) - panel_origin)
             .unwrap_or_default();
         self.on_open_context_menu(target, position, ctx);
-        if !self.context_menu_items().is_empty() {
-            self.context_menu_highlight = Some(0);
-        }
-    }
-
-    fn move_context_menu_highlight(&mut self, forward: bool, ctx: &mut ViewContext<Self>) {
-        let len = self.context_menu_items().len();
-        if len == 0 {
-            return;
-        }
-        self.context_menu_highlight = Some(match self.context_menu_highlight {
-            Some(index) if forward => (index + 1).min(len - 1),
-            Some(index) => index.saturating_sub(1),
-            None => 0,
-        });
-        ctx.notify();
-    }
-
-    fn on_activate_context_menu_highlight(&mut self, ctx: &mut ViewContext<Self>) {
-        let Some(action) = self
-            .context_menu_highlight
-            .and_then(|index| self.context_menu_items().into_iter().nth(index))
-            .map(|(_, action)| action)
-        else {
-            return;
-        };
-        self.handle_action(&action, ctx);
-        self.on_dismiss_context_menu(ctx);
+        self.context_menu
+            .update(ctx, |menu, ctx| menu.set_selected_by_index(0, ctx));
     }
 
     fn enter_rename(
@@ -5319,66 +5303,6 @@ impl SshManagerPanel {
         }
     }
 
-    fn render_context_menu(
-        &self,
-        appearance: &warp_core::ui::appearance::Appearance,
-    ) -> Box<dyn Element> {
-        let theme = appearance.theme();
-        let items = self.context_menu_items();
-        let mut col = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
-        for (i, (label, action)) in items.into_iter().enumerate() {
-            let state = self
-                .context_menu_item_states
-                .get(i)
-                .cloned()
-                .unwrap_or_default();
-            let label_el = Text::new_inline(
-                label,
-                appearance.ui_font_family(),
-                appearance.ui_font_subheading(),
-            )
-            .with_color(theme.main_text_color(theme.surface_2()).into())
-            .finish();
-            let row_action = action.clone();
-            let is_highlighted = self.context_menu_highlight == Some(i);
-            let item = Hoverable::new(state, move |mouse| {
-                let mut c = Container::new(label_el)
-                    .with_padding_top(CONTEXT_MENU_ITEM_PADDING_V)
-                    .with_padding_bottom(CONTEXT_MENU_ITEM_PADDING_V)
-                    .with_padding_left(CONTEXT_MENU_ITEM_PADDING_H)
-                    .with_padding_right(CONTEXT_MENU_ITEM_PADDING_H)
-                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(3.0)));
-                if mouse.is_hovered() || is_highlighted {
-                    c = c.with_background(internal_colors::fg_overlay_3(theme));
-                }
-                c.finish()
-            })
-            .with_cursor(Cursor::PointingHand)
-            .on_click(move |ctx, _, _| {
-                ctx.dispatch_typed_action(row_action.clone());
-                ctx.dispatch_typed_action(SshManagerPanelAction::DismissContextMenu);
-            })
-            .finish();
-            col.add_child(item);
-        }
-        let menu_inner = ConstrainedBox::new(
-            Container::new(col.with_main_axis_size(MainAxisSize::Min).finish())
-                .with_background(theme.surface_2())
-                .with_border(Border::all(1.0).with_border_color(theme.surface_3().into()))
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
-                .with_uniform_padding(4.0)
-                .finish(),
-        )
-        .with_width(CONTEXT_MENU_WIDTH)
-        .finish();
-
-        Dismiss::new(menu_inner)
-            .on_dismiss(|ctx, _| {
-                ctx.dispatch_typed_action(SshManagerPanelAction::DismissContextMenu);
-            })
-            .finish()
-    }
-
     /// Shared confirmation modal for deleting a host or folder.
     fn render_delete_confirm(&self, impact: &DeleteImpact, app: &AppContext) -> Box<dyn Element> {
         let appearance = warp_core::ui::appearance::Appearance::as_ref(app);
@@ -5719,15 +5643,6 @@ impl TypedActionView for SshManagerPanel {
             SshManagerPanelAction::EditFocused => self.on_edit_focused(ctx),
             SshManagerPanelAction::DeleteFocused => self.on_delete_focused(ctx),
             SshManagerPanelAction::OpenFocusedContextMenu => self.on_open_focused_context_menu(ctx),
-            SshManagerPanelAction::ContextMenuHighlightPrevious => {
-                self.move_context_menu_highlight(false, ctx)
-            }
-            SshManagerPanelAction::ContextMenuHighlightNext => {
-                self.move_context_menu_highlight(true, ctx)
-            }
-            SshManagerPanelAction::ContextMenuActivateHighlighted => {
-                self.on_activate_context_menu_highlight(ctx)
-            }
             SshManagerPanelAction::MoveNode {
                 node_id,
                 new_parent_id,
@@ -5782,9 +5697,6 @@ impl View for SshManagerPanel {
             && self.context_menu_position.is_none()
         {
             context.set.insert("SshManagerPanelNavigation");
-        }
-        if self.keyboard_focused && self.context_menu_position.is_some() {
-            context.set.insert("SshManagerPanelContextMenu");
         }
         if self.pending_delete.is_some() {
             context.set.insert("SshManagerDeleteConfirm");
@@ -5865,7 +5777,7 @@ impl View for SshManagerPanel {
             );
         }
         if let Some(position) = self.context_menu_position {
-            let menu_el = self.render_context_menu(appearance);
+            let menu_el = ChildView::new(&self.context_menu).finish();
             let positioning = OffsetPositioning::offset_from_parent(
                 position,
                 ParentOffsetBounds::ParentByPosition,

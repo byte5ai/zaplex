@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.9.12] — 2026-12-01
+
+- Kontextmenü im Verbindungen-Panel ist jetzt das gemeinsame App-Menü (wie in Server-Dateien): gleiche Optik mit Schatten, Löschen in Rot, Bedienung mit ↑/↓, Enter und Esc über das Menü selbst (#813).
+
 ## [1.9.11] — 2026-12-01
 
 - Cloud-Sync-Bestätigungen (Konflikt, Herunterladen, Hochladen) im gemeinsamen Dialograhmen mit Schließen-Kreuz, Abbrechen links und Bestätigen rechts; Hochladen erzwingen ist als destruktiv markiert (#813).

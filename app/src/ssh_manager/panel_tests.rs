@@ -803,8 +803,9 @@ fn right_click_moves_visible_focus_to_the_context_menu_target() {
             );
         });
         let scene = render(&mut app);
-        panel.read(&app, |panel, _| {
-            assert!(panel.keyboard_focused);
+        panel.read(&app, |panel, app| {
+            // The shared menu holds the keyboard while it is open.
+            assert!(panel.context_menu.as_ref(app).items_len() > 0);
             assert_eq!(panel.selected_id.as_deref(), Some("host-b"));
             assert_eq!(panel.focused_row, Some(FocusedRow::Node("host-b".into())));
             assert_eq!(panel.context_menu_target.as_deref(), Some("host-b"));
@@ -968,6 +969,7 @@ fn keyboard_panel_fixture(
     app.add_singleton_model(RemoteServerManager::new);
     app.add_singleton_model(|_| KeybindingChangedNotifier::mock());
     app.update(init);
+    app.update(crate::menu::init);
     let (window_id, panel) = app.add_window(WindowStyle::NotStealFocus, move |ctx| {
         let mut panel = SshManagerPanel::new(ctx);
         let host_id = nodes
@@ -1076,18 +1078,18 @@ fn f2_renames_the_focused_folder_and_shift_f10_opens_a_keyboard_menu() {
             &presenter,
             "shift-f10"
         ));
-        panel.read(&app, |panel, _| {
+        panel.read(&app, |panel, app| {
             assert_eq!(panel.context_menu_target.as_deref(), Some("folder-a"));
             assert!(panel.context_menu_position.is_some());
-            assert_eq!(panel.context_menu_highlight, Some(0));
-        });
-        assert!(press_panel_key(&mut app, window_id, &presenter, "up"));
-        panel.read(&app, |panel, _| {
             assert_eq!(
-                panel.context_menu_highlight,
+                panel.context_menu.as_ref(app).selected_index(),
                 Some(0),
-                "up stops at the first entry"
+                "a keyboard-opened menu starts on its first entry"
             );
+        });
+        assert!(press_panel_key(&mut app, window_id, &presenter, "down"));
+        panel.read(&app, |panel, app| {
+            assert_eq!(panel.context_menu.as_ref(app).selected_index(), Some(1));
             assert_eq!(
                 panel.focused_row,
                 Some(FocusedRow::Node("folder-a".into())),
@@ -1097,7 +1099,10 @@ fn f2_renames_the_focused_folder_and_shift_f10_opens_a_keyboard_menu() {
         assert!(press_panel_key(&mut app, window_id, &presenter, "escape"));
         panel.read(&app, |panel, _| {
             assert!(panel.context_menu_position.is_none());
-            assert!(panel.context_menu_highlight.is_none());
+            assert!(
+                panel.keyboard_focused,
+                "closing the menu returns the keyboard to the tree"
+            );
         });
 
         // Folder menu: New folder, New server, Rename, Delete.
