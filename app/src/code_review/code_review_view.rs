@@ -62,7 +62,7 @@ use crate::code_review::telemetry_event::DiffSetContextScope;
 
 use crate::{
     code::editor::line::EditorLineLocation,
-    ui_components::dialog::{dialog_styles, Dialog},
+    ui_components::modal_frame::{self, ConfirmKind},
 };
 use crate::{
     code::global_buffer_model::GlobalBufferModel, code_review::comments::ReviewCommentBatchEvent,
@@ -79,8 +79,8 @@ use crate::{
     util::bindings::{custom_tag_to_keystroke, CustomAction},
     view_components::{
         action_button::{
-            ActionButton, ActionButtonTheme, AdjoinedSide, ButtonSize, DangerPrimaryTheme,
-            KeystrokeSource, NakedTheme, PaneHeaderTheme, SecondaryTheme,
+            ActionButton, ActionButtonTheme, AdjoinedSide, ButtonSize, KeystrokeSource, NakedTheme,
+            PaneHeaderTheme, SecondaryTheme,
         },
         DismissibleToast,
     },
@@ -586,6 +586,7 @@ pub struct DiscardDialogState {
     file_checkbox_mouse_states: HashMap<PathBuf, MouseStateHandle>,
     discard_confirm_button: ViewHandle<ActionButton>,
     discard_cancel_button: ViewHandle<ActionButton>,
+    discard_close_button: ViewHandle<ActionButton>,
     stash_changes_enabled: bool,
     stash_changes_checkbox_mouse_state: MouseStateHandle,
     operation_type: DiscardOperationType,
@@ -1106,14 +1107,22 @@ impl CodeReviewView {
         });
 
         let discard_confirm_button = ctx.add_typed_action_view(|_ctx| {
-            ActionButton::new(crate::t!("code-review-discard-changes"), DangerPrimaryTheme)
-                .on_click(|ctx| ctx.dispatch_typed_action(CodeReviewAction::ConfirmDiscardFile))
+            modal_frame::confirm_button(
+                crate::t!("code-review-discard-changes"),
+                ConfirmKind::Destructive,
+                CodeReviewAction::ConfirmDiscardFile,
+            )
         });
 
         let discard_cancel_button = ctx.add_typed_action_view(|_ctx| {
-            ActionButton::new(crate::t!("common-cancel"), NakedTheme).on_click(|ctx| {
-                ctx.dispatch_typed_action(CodeReviewAction::CancelDiscardFile);
-            })
+            modal_frame::cancel_button(
+                crate::t!("common-cancel"),
+                CodeReviewAction::CancelDiscardFile,
+            )
+        });
+
+        let discard_close_button = ctx.add_typed_action_view(|_ctx| {
+            modal_frame::close_button(CodeReviewAction::CancelDiscardFile)
         });
 
         ctx.subscribe_to_model(&GlobalCodeReviewModel::handle(ctx), |me, _, event, ctx| {
@@ -1149,6 +1158,7 @@ impl CodeReviewView {
             file_checkbox_mouse_states: HashMap::new(),
             discard_confirm_button,
             discard_cancel_button,
+            discard_close_button,
             stash_changes_enabled: false,
             stash_changes_checkbox_mouse_state: MouseStateHandle::default(),
             operation_type: DiscardOperationType::AllUncommittedChanges,
@@ -5545,14 +5555,6 @@ impl CodeReviewView {
     fn render_discard_confirm_dialog(&self, app: &AppContext) -> Box<dyn Element> {
         let appearance = Appearance::as_ref(app);
 
-        let discard_button = Container::new(
-            ChildView::new(&self.discard_dialog_state.discard_confirm_button).finish(),
-        )
-        .with_margin_left(8.)
-        .finish();
-        let cancel_button =
-            ChildView::new(&self.discard_dialog_state.discard_cancel_button).finish();
-
         let file_row_content = self.render_file_row(app);
         let scrollable_file_row = NewScrollable::vertical(
             SingleAxisConfig::Clipped {
@@ -5569,27 +5571,20 @@ impl CodeReviewView {
             .with_max_height(200.0)
             .finish();
 
-        let (title, description) = (
-            self.discard_dialog_state.operation_type.title(),
-            self.discard_dialog_state.operation_type.description(),
-        );
-
-        let mut dialog_builder = Dialog::new(
-            title,
-            description,
-            UiComponentStyles {
-                width: Some(460.),
-                padding: Some(Coords::uniform(24.).bottom(12.)),
-                ..dialog_styles(appearance)
-            },
-        )
-        .with_child(Container::new(file_row).finish())
-        .with_separator();
+        let title = self.discard_dialog_state.operation_type.title();
+        let mut body = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_main_axis_size(MainAxisSize::Min)
+            .with_spacing(12.);
+        if let Some(description) = self.discard_dialog_state.operation_type.description() {
+            body.add_child(modal_frame::modal_body_text(description, appearance));
+        }
+        body.add_child(file_row);
 
         // hide stash option entirely if there's no HEAD (git doesn't let you stash with no HEAD)
         let can_stash = self.diff_state_model.as_ref(app).has_head();
 
-        if self
+        let footer = if self
             .discard_dialog_state
             .operation_type
             .is_uncommitted_changes()
@@ -5627,37 +5622,26 @@ impl CodeReviewView {
                     .finish(),
             )
             .finish();
-            dialog_builder = dialog_builder.with_bottom_row_left_child(stash_checkbox);
-        }
+            modal_frame::modal_footer_with_leading(
+                stash_checkbox,
+                ChildView::new(&self.discard_dialog_state.discard_cancel_button).finish(),
+                ChildView::new(&self.discard_dialog_state.discard_confirm_button).finish(),
+            )
+        } else {
+            modal_frame::modal_footer(
+                ChildView::new(&self.discard_dialog_state.discard_cancel_button).finish(),
+                ChildView::new(&self.discard_dialog_state.discard_confirm_button).finish(),
+            )
+        };
 
-        let dialog = Container::new(
-            dialog_builder
-                .with_bottom_row_child(cancel_button)
-                .with_bottom_row_child(discard_button)
-                .build()
-                .finish(),
+        modal_frame::confirmation_modal(
+            title,
+            body.finish(),
+            ChildView::new(&self.discard_dialog_state.discard_close_button).finish(),
+            footer,
+            CodeReviewAction::CancelDiscardFile,
+            app,
         )
-        .with_margin_top(35.)
-        .finish();
-
-        // Stack needed so that dialog can get bounds information,
-        // specifically to ensure no overlap with the window's traffic lights
-        let mut stack = Stack::new();
-        stack.add_positioned_child(
-            dialog,
-            OffsetPositioning::offset_from_parent(
-                vec2f(0., 0.),
-                ParentOffsetBounds::WindowByPosition,
-                ParentAnchor::Center,
-                ChildAnchor::Center,
-            ),
-        );
-
-        // This blurs the background and makes it uninteractable
-        Container::new(Align::new(stack.finish()).finish())
-            .with_background_color(appearance.theme().blurred_background_overlay().into())
-            .with_corner_radius(app.windows().window_corner_radius())
-            .finish()
     }
 
     fn create_file_status_info(&self, path: PathBuf) -> FileStatusInfo {
