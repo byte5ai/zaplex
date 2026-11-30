@@ -122,6 +122,21 @@ pub fn modal_footer(cancel: Box<dyn Element>, confirm: Box<dyn Element>) -> Box<
         .finish()
 }
 
+/// [`modal_footer`] with an extra control on the left, e.g. an option the
+/// confirmation applies.
+pub fn modal_footer_with_leading(
+    leading: Box<dyn Element>,
+    cancel: Box<dyn Element>,
+    confirm: Box<dyn Element>,
+) -> Box<dyn Element> {
+    Flex::row()
+        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+        .with_main_axis_size(MainAxisSize::Max)
+        .with_child(Shrinkable::new(1.0, leading).finish())
+        .with_child(modal_footer(cancel, confirm))
+        .finish()
+}
+
 /// The key contract of a confirmation modal: Escape cancels, Enter confirms.
 /// `context` must hold only while the confirmation is open.
 pub fn confirmation_bindings<A: Action + Clone>(
