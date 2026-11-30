@@ -382,7 +382,7 @@ pub fn build_palette_index(
             );
             records.push(CockpitPaletteRecord {
                 kind: CockpitPaletteKind::GitHubFlow,
-                primary: flow_display_label(flow_key).to_string(),
+                primary: flow_display_label(flow_key),
                 secondary: repository.slug.clone(),
                 search_text: format!(
                     "github {} {} {} {}",
@@ -401,12 +401,12 @@ pub fn build_palette_index(
     records
 }
 
-pub fn flow_display_label(flow_key: &str) -> &'static str {
+pub fn flow_display_label(flow_key: &str) -> String {
     match flow_key {
-        super::github_flows::FLOW_QUICK_ISSUE => "Draft GitHub issue",
-        super::github_flows::FLOW_PR_REVIEW => "Review GitHub pull request",
-        super::github_flows::FLOW_TRIAGE => "Triage GitHub issue",
-        _ => "GitHub workflow",
+        super::github_flows::FLOW_QUICK_ISSUE => crate::t!("cockpit-github-flow-title-quick-issue"),
+        super::github_flows::FLOW_PR_REVIEW => crate::t!("cockpit-github-flow-title-pr-review"),
+        super::github_flows::FLOW_TRIAGE => crate::t!("cockpit-github-flow-title-triage"),
+        _ => crate::t!("cockpit-github-flow-title-default"),
     }
 }
 

@@ -4,20 +4,18 @@
 //! GitHub mutations are built and executed by Zaplex only after this view shows
 //! and confirms the exact frozen operation.
 
-use pathfinder_geometry::vector::vec2f;
-use warp_core::ui::theme::Fill;
 use warpui::elements::{
-    Align, ChildAnchor, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
+    ChildView, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
     CrossAxisAlignment, Element, Fill as ElementFill, Flex, MainAxisSize, MouseStateHandle,
-    OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds, ScrollbarWidth, Stack,
+    ParentElement, ScrollbarWidth,
 };
 use warpui::fonts::Weight;
 use warpui::platform::Cursor;
 use warpui::ui_components::{
     button::ButtonVariant,
-    components::{Coords, UiComponent, UiComponentStyles},
+    components::{UiComponent, UiComponentStyles},
 };
-use warpui::{AppContext, Entity, SingletonEntity, TypedActionView, View, ViewContext};
+use warpui::{AppContext, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle};
 
 use crate::appearance::Appearance;
 use crate::cockpit::github_flows::{
@@ -29,7 +27,8 @@ use crate::cockpit::github_flows::{
 };
 use crate::cockpit::model::CockpitModel;
 use crate::terminal::cli_agent::CLIAgentInstallModel;
-use crate::ui_components::dialog::{dialog_styles, Dialog};
+use crate::ui_components::modal_frame::{self, ConfirmKind};
+use crate::view_components::action_button::ActionButton;
 
 const DIALOG_WIDTH: f32 = 720.;
 const DIALOG_MAX_CONTENT_HEIGHT: f32 = 520.;
@@ -51,11 +50,11 @@ impl FlowKind {
         }
     }
 
-    fn title(self) -> &'static str {
+    fn title(self) -> String {
         match self {
-            Self::QuickIssue => "Draft GitHub issue",
-            Self::PullRequestReview => "Review GitHub pull request",
-            Self::IssueTriage => "Triage GitHub issue",
+            Self::QuickIssue => crate::t!("cockpit-github-flow-title-quick-issue"),
+            Self::PullRequestReview => crate::t!("cockpit-github-flow-title-pr-review"),
+            Self::IssueTriage => crate::t!("cockpit-github-flow-title-triage"),
         }
     }
 }
@@ -145,10 +144,15 @@ pub(crate) struct GitHubFlowDialog {
     state: DialogState,
     generation: u64,
     scroll_state: ClippedScrollStateHandle,
+    header_close_button: ViewHandle<ActionButton>,
+    close_button: ViewHandle<ActionButton>,
+    retry_button: ViewHandle<ActionButton>,
+    cancel_mutation_button: ViewHandle<ActionButton>,
+    confirm_mutation_button: ViewHandle<ActionButton>,
 }
 
-impl Default for GitHubFlowDialog {
-    fn default() -> Self {
+impl GitHubFlowDialog {
+    pub(crate) fn new(ctx: &mut ViewContext<Self>) -> Self {
         Self {
             repository: None,
             flow: None,
@@ -156,16 +160,47 @@ impl Default for GitHubFlowDialog {
             state: DialogState::Inert,
             generation: 0,
             scroll_state: ClippedScrollStateHandle::new(),
+            header_close_button: ctx.add_typed_action_view(|_| {
+                modal_frame::close_button(GitHubFlowDialogAction::Close)
+            }),
+            close_button: ctx.add_typed_action_view(|_| {
+                modal_frame::cancel_button(
+                    crate::t!("cockpit-github-flow-close"),
+                    GitHubFlowDialogAction::Close,
+                )
+            }),
+            retry_button: ctx.add_typed_action_view(|_| {
+                modal_frame::confirm_button(
+                    crate::t!("cockpit-github-flow-retry"),
+                    ConfirmKind::Default,
+                    GitHubFlowDialogAction::Retry,
+                )
+            }),
+            cancel_mutation_button: ctx.add_typed_action_view(|_| {
+                modal_frame::cancel_button(
+                    crate::t!("cockpit-github-flow-cancel"),
+                    GitHubFlowDialogAction::CancelMutation,
+                )
+            }),
+            confirm_mutation_button: ctx.add_typed_action_view(|_| {
+                modal_frame::confirm_button(
+                    crate::t!("cockpit-github-flow-confirm"),
+                    ConfirmKind::Destructive,
+                    GitHubFlowDialogAction::ConfirmMutation,
+                )
+            }),
         }
     }
-}
 
-impl GitHubFlowDialog {
     fn account_label(account: &GitHubAnalysisAccount) -> String {
         let status = if account.over_budget {
-            format!(" · {}% usage", account.binding_percent)
+            let usage = crate::t!(
+                "cockpit-github-flow-account-usage",
+                percent = i64::from(account.binding_percent)
+            );
+            format!(" · {usage}")
         } else if account.working {
-            " · busy".to_string()
+            format!(" · {}", crate::t!("cockpit-github-flow-account-busy"))
         } else {
             String::new()
         };
@@ -182,7 +217,7 @@ impl GitHubFlowDialog {
         let Some(flow) = FlowKind::from_key(flow_key) else {
             self.repository = Some(repository);
             self.flow = None;
-            self.state = DialogState::Error("This GitHub workflow is unavailable.".to_string());
+            self.state = DialogState::Error(crate::t!("cockpit-github-flow-unavailable"));
             ctx.notify();
             return;
         };
@@ -201,7 +236,7 @@ impl GitHubFlowDialog {
 
     fn start(&mut self, ctx: &mut ViewContext<Self>) {
         let (Some(flow), Some(repository)) = (self.flow, self.repository.clone()) else {
-            self.state = DialogState::Error("The GitHub target is unavailable.".to_string());
+            self.state = DialogState::Error(crate::t!("cockpit-github-flow-target-unavailable"));
             ctx.notify();
             return;
         };
@@ -234,8 +269,7 @@ impl GitHubFlowDialog {
                                     .map(TargetList::Issues)
                             }
                             FlowKind::QuickIssue => Err(GitHubFlowError::CommandUnavailable(
-                                "The quick-issue workflow does not load GitHub targets."
-                                    .to_string(),
+                                crate::t!("cockpit-github-flow-quick-issue-no-targets"),
                             )),
                         }
                     },
@@ -247,9 +281,8 @@ impl GitHubFlowDialog {
                 );
                 #[cfg(not(all(feature = "local_fs", not(target_family = "wasm"))))]
                 {
-                    self.state = DialogState::Error(
-                        "GitHub workflows require the native local-files build.".to_string(),
-                    );
+                    self.state =
+                        DialogState::Error(crate::t!("cockpit-github-flow-native-build-required"));
                     ctx.notify();
                 }
             }
@@ -282,25 +315,23 @@ impl GitHubFlowDialog {
                 .into_iter()
                 .find(|account| account.key == selected)
                 .ok_or_else(|| {
-                    GitHubFlowError::CommandUnavailable(
-                        "The selected read-only Claude Code account is no longer available."
-                            .to_string(),
-                    )
+                    GitHubFlowError::CommandUnavailable(crate::t!(
+                        "cockpit-github-flow-selected-account-unavailable"
+                    ))
                 });
         }
         automatic_analysis_account(CockpitModel::as_ref(app).snapshot(), &accounts).ok_or_else(
             || {
-                GitHubFlowError::CommandUnavailable(
-                    "No healthy installed Claude Code account is available. Read-only GitHub analysis currently requires Claude Code."
-                        .to_string(),
-                )
+                GitHubFlowError::CommandUnavailable(crate::t!(
+                    "cockpit-github-flow-no-healthy-account"
+                ))
             },
         )
     }
 
     fn start_analysis(&mut self, number: Option<u64>, ctx: &mut ViewContext<Self>) {
         let (Some(flow), Some(repository)) = (self.flow, self.repository.clone()) else {
-            self.state = DialogState::Error("The GitHub target is unavailable.".to_string());
+            self.state = DialogState::Error(crate::t!("cockpit-github-flow-target-unavailable"));
             ctx.notify();
             return;
         };
@@ -366,8 +397,8 @@ impl GitHubFlowDialog {
                     | (FlowKind::IssueTriage, None)
                     | (FlowKind::PullRequestReview, None) => {
                         return Err(GitHubFlowError::TargetChanged {
-                            expected: flow.title().to_string(),
-                            actual: "missing or unexpected GitHub number".to_string(),
+                            expected: flow.title(),
+                            actual: crate::t!("cockpit-github-flow-target-number-missing"),
                         });
                     }
                 };
@@ -391,9 +422,7 @@ impl GitHubFlowDialog {
         #[cfg(not(all(feature = "local_fs", not(target_family = "wasm"))))]
         {
             let _ = (number, account);
-            self.state = DialogState::Error(
-                "GitHub workflows require the native local-files build.".to_string(),
-            );
+            self.state = DialogState::Error(crate::t!("cockpit-github-flow-native-build-required"));
             ctx.notify();
         }
     }
@@ -472,9 +501,7 @@ impl GitHubFlowDialog {
         let Some(confirmed) =
             ConfirmedGitHubOperation::confirm(operation.clone(), true, confirmation.as_str())
         else {
-            self.state = DialogState::Error(
-                "The confirmation no longer matches the GitHub operation.".to_string(),
-            );
+            self.state = DialogState::Error(crate::t!("cockpit-github-flow-confirmation-mismatch"));
             ctx.notify();
             return;
         };
@@ -504,7 +531,7 @@ impl GitHubFlowDialog {
                         (
                             NoticeKind::Success,
                             if output.is_empty() {
-                                "GitHub operation completed.".to_string()
+                                crate::t!("cockpit-github-flow-operation-completed")
                             } else {
                                 output
                             },
@@ -523,9 +550,7 @@ impl GitHubFlowDialog {
         #[cfg(not(all(feature = "local_fs", not(target_family = "wasm"))))]
         {
             let _ = confirmed;
-            self.state = DialogState::Error(
-                "GitHub workflows require the native local-files build.".to_string(),
-            );
+            self.state = DialogState::Error(crate::t!("cockpit-github-flow-native-build-required"));
             ctx.notify();
         }
     }
@@ -539,10 +564,7 @@ impl GitHubFlowDialog {
         };
         self.state = DialogState::Review {
             result: result.clone(),
-            notice: Some((
-                NoticeKind::Info,
-                "Cancelled — no GitHub change was made.".to_string(),
-            )),
+            notice: Some((NoticeKind::Info, crate::t!("cockpit-github-flow-cancelled"))),
             completed: completed.clone(),
         };
         ctx.notify();
@@ -599,13 +621,13 @@ impl GitHubFlowDialog {
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(6.)
             .with_child(Self::text(
-                "Analyze with Claude Code (read-only)",
+                crate::t!("cockpit-github-flow-analyze-with"),
                 12.,
                 true,
                 appearance,
             ));
         row.add_child(Self::button(
-            "Automatic",
+            crate::t!("cockpit-github-flow-account-automatic"),
             if self.selected_account_key.is_none() {
                 ButtonVariant::Accent
             } else {
@@ -636,7 +658,7 @@ impl GitHubFlowDialog {
         match &self.state {
             DialogState::Inert => {
                 column.add_child(Self::text(
-                    "No GitHub workflow selected.",
+                    crate::t!("cockpit-github-flow-none-selected"),
                     13.,
                     true,
                     appearance,
@@ -644,13 +666,13 @@ impl GitHubFlowDialog {
             }
             DialogState::ReadyQuickIssue => {
                 column.add_child(Self::text(
-                    "Analyze this repository and draft one issue. No GitHub change is made during analysis.",
+                    crate::t!("cockpit-github-flow-quick-issue-intro"),
                     13.,
                     true,
                     appearance,
                 ));
                 column.add_child(Self::button(
-                    "Analyze repository",
+                    crate::t!("cockpit-github-flow-analyze-repository"),
                     ButtonVariant::Accent,
                     GitHubFlowDialogAction::AnalyzeQuickIssue,
                     appearance,
@@ -658,14 +680,19 @@ impl GitHubFlowDialog {
             }
             DialogState::LoadingTargets => {
                 column.add_child(Self::text(
-                    "Loading GitHub targets…",
+                    crate::t!("cockpit-github-flow-loading-targets"),
                     13.,
                     false,
                     appearance,
                 ));
             }
             DialogState::ChooseIssue(rows) => {
-                column.add_child(Self::text("Choose an open issue", 13., true, appearance));
+                column.add_child(Self::text(
+                    crate::t!("cockpit-github-flow-choose-issue"),
+                    13.,
+                    true,
+                    appearance,
+                ));
                 for row in rows {
                     column.add_child(Self::button(
                         format!("#{} · {}", row.number, row.title),
@@ -677,7 +704,7 @@ impl GitHubFlowDialog {
             }
             DialogState::ChoosePullRequest(rows) => {
                 column.add_child(Self::text(
-                    "Choose an open pull request",
+                    crate::t!("cockpit-github-flow-choose-pr"),
                     13.,
                     true,
                     appearance,
@@ -693,13 +720,17 @@ impl GitHubFlowDialog {
             }
             DialogState::Analyzing { target, account } => {
                 column.add_child(Self::text(
-                    format!("Analyzing {target} with {account}…"),
+                    crate::t!(
+                        "cockpit-github-flow-analyzing",
+                        target = target.clone(),
+                        account = account.clone()
+                    ),
                     13.,
                     false,
                     appearance,
                 ));
                 column.add_child(Self::text(
-                    "This analysis is read-only; command and file-change approvals are denied.",
+                    crate::t!("cockpit-github-flow-analyzing-read-only"),
                     12.,
                     true,
                     appearance,
@@ -713,8 +744,14 @@ impl GitHubFlowDialog {
                 if let Some((kind, message)) = notice {
                     column.add_child(Self::text(
                         match kind {
-                            NoticeKind::Success => format!("Completed: {message}"),
-                            NoticeKind::Error => format!("GitHub error: {message}"),
+                            NoticeKind::Success => crate::t!(
+                                "cockpit-github-flow-notice-completed",
+                                message = message.clone()
+                            ),
+                            NoticeKind::Error => crate::t!(
+                                "cockpit-github-flow-notice-error",
+                                message = message.clone()
+                            ),
                             NoticeKind::Info => message.clone(),
                         },
                         13.,
@@ -727,7 +764,7 @@ impl GitHubFlowDialog {
             }
             DialogState::Confirming { confirmation, .. } => {
                 column.add_child(Self::text(
-                    "Confirm this exact GitHub change",
+                    crate::t!("cockpit-github-flow-confirm-heading"),
                     13.,
                     true,
                     appearance,
@@ -735,12 +772,7 @@ impl GitHubFlowDialog {
                 column.add_child(Self::text(confirmation, 13., false, appearance));
             }
             DialogState::Mutating { kind } => {
-                column.add_child(Self::text(
-                    format!("Running {}…", mutation_label(*kind)),
-                    13.,
-                    false,
-                    appearance,
-                ));
+                column.add_child(Self::text(mutation_progress(*kind), 13., false, appearance));
             }
             DialogState::Empty(message) => {
                 column.add_child(Self::text(message, 13., true, appearance));
@@ -761,7 +793,7 @@ impl GitHubFlowDialog {
         let mut row = Flex::row()
             .with_main_axis_size(MainAxisSize::Min)
             .with_spacing(8.);
-        let mut add = |kind: MutationKind, label: &str, variant: ButtonVariant| {
+        let mut add = |kind: MutationKind, label: String, variant: ButtonVariant| {
             if !completed.contains(&kind) {
                 row.add_child(Self::button(
                     label,
@@ -774,7 +806,7 @@ impl GitHubFlowDialog {
         match result {
             AnalysisResult::QuickIssue { .. } => add(
                 MutationKind::CreateIssue,
-                "Create issue",
+                crate::t!("cockpit-github-flow-create-issue"),
                 ButtonVariant::Accent,
             ),
             AnalysisResult::IssueTriage { verdict, .. } => {
@@ -785,27 +817,37 @@ impl GitHubFlowDialog {
                 {
                     add(
                         MutationKind::CommentIssue,
-                        "Post comment",
+                        crate::t!("cockpit-github-flow-post-comment"),
                         ButtonVariant::Accent,
                     );
                 }
                 if verdict.close {
-                    add(MutationKind::CloseIssue, "Close issue", ButtonVariant::Warn);
+                    add(
+                        MutationKind::CloseIssue,
+                        crate::t!("cockpit-github-flow-close-issue"),
+                        ButtonVariant::Warn,
+                    );
                 }
             }
             AnalysisResult::PullRequestReview { verdict, .. } => {
                 add(
                     MutationKind::SubmitReview,
                     match verdict.decision {
-                        PrReviewDecision::Approve => "Submit approval",
-                        PrReviewDecision::Comment => "Submit comment",
-                        PrReviewDecision::RequestChanges => "Request changes",
+                        PrReviewDecision::Approve => {
+                            crate::t!("cockpit-github-flow-submit-approval")
+                        }
+                        PrReviewDecision::Comment => {
+                            crate::t!("cockpit-github-flow-submit-comment")
+                        }
+                        PrReviewDecision::RequestChanges => {
+                            crate::t!("cockpit-github-flow-request-changes")
+                        }
                     },
                     ButtonVariant::Accent,
                 );
                 add(
                     MutationKind::MergePullRequest,
-                    "Squash merge",
+                    crate::t!("cockpit-github-flow-squash-merge"),
                     ButtonVariant::Warn,
                 );
             }
@@ -823,11 +865,11 @@ enum TargetList {
 fn target_list_state(result: Result<TargetList, GitHubFlowError>) -> DialogState {
     match result {
         Ok(TargetList::Issues(rows)) if rows.is_empty() => {
-            DialogState::Empty("No open issues in this repository.".to_string())
+            DialogState::Empty(crate::t!("cockpit-github-flow-no-open-issues"))
         }
         Ok(TargetList::Issues(rows)) => DialogState::ChooseIssue(rows),
         Ok(TargetList::PullRequests(rows)) if rows.is_empty() => {
-            DialogState::Empty("No open pull requests in this repository.".to_string())
+            DialogState::Empty(crate::t!("cockpit-github-flow-no-open-prs"))
         }
         Ok(TargetList::PullRequests(rows)) => DialogState::ChoosePullRequest(rows),
         Err(error) => DialogState::Error(error.to_string()),
@@ -844,33 +886,31 @@ fn parse_analysis_result(
         (FlowKind::QuickIssue, None) => crate::cockpit::github_flows::parse_issue_draft(raw)
             .map(|draft| AnalysisResult::QuickIssue { repository, draft })
             .ok_or_else(|| {
-                GitHubFlowError::InvalidOutput(
-                    "The analysis did not return a valid issue draft.".to_string(),
-                )
+                GitHubFlowError::InvalidOutput(crate::t!("cockpit-github-flow-invalid-issue-draft"))
             }),
         (FlowKind::IssueTriage, Some(target)) => {
             crate::cockpit::github_flows::parse_triage_verdict(raw)
                 .map(|verdict| AnalysisResult::IssueTriage { target, verdict })
                 .ok_or_else(|| {
-                    GitHubFlowError::InvalidOutput(
-                        "The analysis did not return a valid triage verdict.".to_string(),
-                    )
+                    GitHubFlowError::InvalidOutput(crate::t!(
+                        "cockpit-github-flow-invalid-triage-verdict"
+                    ))
                 })
         }
         (FlowKind::PullRequestReview, Some(target)) => {
             crate::cockpit::github_flows::parse_pr_review_verdict(raw)
                 .map(|verdict| AnalysisResult::PullRequestReview { target, verdict })
                 .ok_or_else(|| {
-                    GitHubFlowError::InvalidOutput(
-                        "The analysis did not return a valid pull-request verdict.".to_string(),
-                    )
+                    GitHubFlowError::InvalidOutput(crate::t!(
+                        "cockpit-github-flow-invalid-pr-verdict"
+                    ))
                 })
         }
         (FlowKind::QuickIssue, Some(_))
         | (FlowKind::IssueTriage, None)
-        | (FlowKind::PullRequestReview, None) => Err(GitHubFlowError::InvalidOutput(
-            "The analysis target did not match the workflow.".to_string(),
-        )),
+        | (FlowKind::PullRequestReview, None) => Err(GitHubFlowError::InvalidOutput(crate::t!(
+            "cockpit-github-flow-target-mismatch"
+        ))),
     }
 }
 
@@ -885,37 +925,69 @@ fn review_body(verdict: &PrReviewVerdict) -> String {
     body
 }
 
+fn yes_no(value: bool) -> String {
+    if value {
+        crate::t!("cockpit-github-flow-yes")
+    } else {
+        crate::t!("cockpit-github-flow-no")
+    }
+}
+
 fn result_summary(result: &AnalysisResult) -> String {
     match result {
-        AnalysisResult::QuickIssue { draft, .. } => format!(
-            "Title: {}\nLabels: {}\n\n{}",
-            draft.title,
-            if draft.labels.is_empty() {
-                "none".to_string()
+        AnalysisResult::QuickIssue { draft, .. } => {
+            let labels = if draft.labels.is_empty() {
+                crate::t!("cockpit-github-flow-summary-labels-none")
             } else {
                 draft.labels.join(", ")
-            },
-            draft.body,
-        ),
+            };
+            format!(
+                "{}\n{}\n\n{}",
+                crate::t!(
+                    "cockpit-github-flow-summary-title",
+                    value = draft.title.clone()
+                ),
+                crate::t!("cockpit-github-flow-summary-labels", value = labels),
+                draft.body,
+            )
+        }
         AnalysisResult::IssueTriage { target, verdict } => format!(
-            "{}#{}\nType: {}\nPriority: {}\nActionable: {}\nClose recommended: {}{}",
+            "{}#{}\n{}\n{}\n{}\n{}{}",
             target.repository.slug,
             target.number,
-            verdict.issue_type,
-            verdict.priority,
-            verdict.actionable,
-            verdict.close,
+            crate::t!(
+                "cockpit-github-flow-summary-type",
+                value = verdict.issue_type.clone()
+            ),
+            crate::t!(
+                "cockpit-github-flow-summary-priority",
+                value = verdict.priority.clone()
+            ),
+            crate::t!(
+                "cockpit-github-flow-summary-actionable",
+                value = yes_no(verdict.actionable)
+            ),
+            crate::t!(
+                "cockpit-github-flow-summary-close-recommended",
+                value = yes_no(verdict.close)
+            ),
             verdict
                 .comment
                 .as_deref()
-                .map(|comment| format!("\n\nProposed comment:\n{comment}"))
+                .map(|comment| {
+                    let heading = crate::t!("cockpit-github-flow-summary-proposed-comment");
+                    format!("\n\n{heading}\n{comment}")
+                })
                 .unwrap_or_default(),
         ),
         AnalysisResult::PullRequestReview { target, verdict } => format!(
-            "{}#{}\nDecision: {:?}\n\n{}",
+            "{}#{}\n{}\n\n{}",
             target.repository.slug,
             target.number,
-            verdict.decision,
+            crate::t!(
+                "cockpit-github-flow-summary-decision",
+                value = verdict.decision.label()
+            ),
             review_body(verdict),
         ),
     }
@@ -931,13 +1003,13 @@ fn mutation_kind(operation: &GitHubOperation) -> MutationKind {
     }
 }
 
-fn mutation_label(kind: MutationKind) -> &'static str {
+fn mutation_progress(kind: MutationKind) -> String {
     match kind {
-        MutationKind::CreateIssue => "issue creation",
-        MutationKind::CommentIssue => "issue comment",
-        MutationKind::CloseIssue => "issue close",
-        MutationKind::SubmitReview => "pull-request review",
-        MutationKind::MergePullRequest => "pull-request merge",
+        MutationKind::CreateIssue => crate::t!("cockpit-github-flow-running-create-issue"),
+        MutationKind::CommentIssue => crate::t!("cockpit-github-flow-running-comment-issue"),
+        MutationKind::CloseIssue => crate::t!("cockpit-github-flow-running-close-issue"),
+        MutationKind::SubmitReview => crate::t!("cockpit-github-flow-running-submit-review"),
+        MutationKind::MergePullRequest => crate::t!("cockpit-github-flow-running-merge-pr"),
     }
 }
 
@@ -953,7 +1025,10 @@ impl View for GitHubFlowDialog {
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
         let appearance = Appearance::as_ref(app);
         let theme = appearance.theme();
-        let title = self.flow.map(FlowKind::title).unwrap_or("GitHub workflow");
+        let title = self
+            .flow
+            .map(FlowKind::title)
+            .unwrap_or_else(|| crate::t!("cockpit-github-flow-title-default"));
         let mut content = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(12.);
@@ -986,49 +1061,15 @@ impl View for GitHubFlowDialog {
         );
         let content = content.finish();
 
-        let close = Self::button(
-            "Close",
-            ButtonVariant::Basic,
-            GitHubFlowDialogAction::Close,
-            appearance,
-        );
-        let mut dialog = Dialog::new(
-            title.to_string(),
-            self.repository
-                .as_ref()
-                .map(|repository| repository.slug.clone()),
-            UiComponentStyles {
-                width: Some(DIALOG_WIDTH),
-                padding: Some(Coords::uniform(24.)),
-                ..dialog_styles(appearance)
-            },
-        )
-        .with_child(content)
-        .with_bottom_row_child(close);
-        match &self.state {
-            DialogState::Empty(_) | DialogState::Error(_) => {
-                dialog = dialog.with_bottom_row_child(Self::button(
-                    "Retry",
-                    ButtonVariant::Accent,
-                    GitHubFlowDialogAction::Retry,
-                    appearance,
-                ));
-            }
-            DialogState::Confirming { .. } => {
-                dialog = dialog
-                    .with_bottom_row_child(Self::button(
-                        "Cancel",
-                        ButtonVariant::Basic,
-                        GitHubFlowDialogAction::CancelMutation,
-                        appearance,
-                    ))
-                    .with_bottom_row_child(Self::button(
-                        "Confirm",
-                        ButtonVariant::Warn,
-                        GitHubFlowDialogAction::ConfirmMutation,
-                        appearance,
-                    ));
-            }
+        let footer = match &self.state {
+            DialogState::Empty(_) | DialogState::Error(_) => Some(modal_frame::modal_footer(
+                ChildView::new(&self.close_button).finish(),
+                ChildView::new(&self.retry_button).finish(),
+            )),
+            DialogState::Confirming { .. } => Some(modal_frame::modal_footer(
+                ChildView::new(&self.cancel_mutation_button).finish(),
+                ChildView::new(&self.confirm_mutation_button).finish(),
+            )),
             DialogState::Inert
             | DialogState::ReadyQuickIssue
             | DialogState::LoadingTargets
@@ -1036,25 +1077,35 @@ impl View for GitHubFlowDialog {
             | DialogState::ChoosePullRequest(_)
             | DialogState::Analyzing { .. }
             | DialogState::Review { .. }
-            | DialogState::Mutating { .. } => {}
+            | DialogState::Mutating { .. } => None,
+        };
+        let mut body = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_main_axis_size(MainAxisSize::Min)
+            .with_child(
+                Container::new(modal_frame::modal_header(
+                    title,
+                    self.repository
+                        .as_ref()
+                        .map(|repository| repository.slug.clone()),
+                    ChildView::new(&self.header_close_button).finish(),
+                    appearance,
+                ))
+                .with_margin_bottom(16.)
+                .finish(),
+            )
+            .with_child(content);
+        if let Some(footer) = footer {
+            body.add_child(Container::new(footer).with_margin_top(20.).finish());
         }
-        let dialog = Container::new(dialog.build().finish())
-            .with_margin_top(35.)
-            .finish();
-        let mut stack = Stack::new();
-        stack.add_positioned_child(
-            dialog,
-            OffsetPositioning::offset_from_parent(
-                vec2f(0., 0.),
-                ParentOffsetBounds::WindowByPosition,
-                ParentAnchor::Center,
-                ChildAnchor::Center,
-            ),
-        );
-        Container::new(Align::new(stack.finish()).finish())
-            .with_background_color(Fill::blur().into())
-            .with_corner_radius(app.windows().window_corner_radius())
-            .finish()
+        let card = modal_frame::modal_card(body.finish(), DIALOG_WIDTH, appearance);
+        // A workflow can be mid-analysis or mid-change; a stray backdrop
+        // click must not close it.
+        modal_frame::modal_overlay::<GitHubFlowDialogAction>(
+            card,
+            modal_frame::unsaved_input_dismiss_action(),
+            app,
+        )
     }
 }
 

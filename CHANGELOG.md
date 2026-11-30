@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.9.10] — 2026-11-30
+
+- GitHub-Workflows (Issue entwerfen, Issue triagieren, Pull Request reviewen) sind übersetzt: Dialog, Bestätigungen, Fortschritts- und Fehlermeldungen; der Dialog nutzt den gemeinsamen Dialograhmen mit Schließen-Kreuz, Abbrechen links und Bestätigen rechts (#813).
+
 ## [1.9.9] — 2026-11-30
 
 - Dialog „Änderungen verwerfen“ im gemeinsamen Dialograhmen; die Option „Änderungen stashen“ sitzt links in der Knopfleiste, Abbrechen und Verwerfen rechts (#813).

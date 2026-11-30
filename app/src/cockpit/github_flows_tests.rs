@@ -216,6 +216,7 @@ fn repository_context_rejects_non_github_and_detects_retargeting() {
 
 #[test]
 fn issue_and_pr_lists_parse_typed_rows_and_reject_unbounded_output() {
+    crate::i18n::init(Some("en"));
     let issues = parse_issue_list(
         r#"[{"number":7,"title":"Bug","author":{"login":"octo"},"labels":[{"name":"bug"}],"updatedAt":"now","url":"https://example/7"}]"#,
     )
@@ -527,6 +528,7 @@ fn close_with_comment_is_ordered_comment_then_close() {
 
 #[test]
 fn every_review_decision_and_merge_has_one_explicit_typed_command() {
+    crate::i18n::init(Some("en"));
     let target = GitHubTarget {
         revision: Some(PullRequestRevision {
             head: "a".repeat(40),
@@ -625,6 +627,7 @@ fn head_base_and_closed_pr_changes_require_a_new_analysis() {
 
 #[test]
 fn analysis_diff_and_mutations_are_bound_to_immutable_commit_ids() {
+    crate::i18n::init(Some("en"));
     let (target, _) = pinned_target_and_detail();
     let revision = target.revision.as_ref().unwrap();
     let command = pinned_pr_diff_command(&target.repository, revision);

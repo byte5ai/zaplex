@@ -43,6 +43,7 @@ fn quick_issue_result_freezes_repository_for_exact_mutation() {
 
 #[test]
 fn triage_comment_and_close_are_separate_confirmable_operations() {
+    crate::i18n::init(Some("en"));
     let result = AnalysisResult::IssueTriage {
         target: target(17),
         verdict: TriageVerdict {
@@ -175,6 +176,7 @@ fn parsing_rejects_target_mismatch() {
 
 #[test]
 fn empty_target_lists_are_distinct_from_failures() {
+    crate::i18n::init(Some("en"));
     assert!(matches!(
         target_list_state(Ok(TargetList::Issues(Vec::new()))),
         DialogState::Empty(message) if message.contains("No open issues")

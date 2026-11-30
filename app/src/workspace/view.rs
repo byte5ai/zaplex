@@ -3230,7 +3230,7 @@ impl Workspace {
     }
 
     fn build_github_flow_dialog(ctx: &mut ViewContext<Self>) -> ViewHandle<GitHubFlowDialog> {
-        let github_flow_dialog = ctx.add_typed_action_view(|_| GitHubFlowDialog::default());
+        let github_flow_dialog = ctx.add_typed_action_view(GitHubFlowDialog::new);
         ctx.subscribe_to_view(
             &github_flow_dialog,
             |workspace, _, event, ctx| match event {
