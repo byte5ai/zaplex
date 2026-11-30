@@ -62,22 +62,25 @@ impl RepositoryContext {
             .canonicalize()
             .map_err(|error| GitHubFlowError::Repository(error.to_string()))?;
         let root = find_worktree_root(&worktree).ok_or_else(|| {
-            GitHubFlowError::Repository(format!(
-                "{} is not inside a Git worktree",
-                worktree.display()
+            GitHubFlowError::Repository(crate::t!(
+                "cockpit-github-flow-not-a-worktree",
+                path = worktree.display().to_string()
             ))
         })?;
         let config = git_config_path(&root).ok_or_else(|| {
-            GitHubFlowError::Repository("the repository's Git config is unavailable".to_string())
+            GitHubFlowError::Repository(crate::t!("cockpit-github-flow-git-config-unavailable"))
         })?;
         let config = std::fs::read_to_string(&config).map_err(|error| {
-            GitHubFlowError::Repository(format!("could not read Git config: {error}"))
+            GitHubFlowError::Repository(crate::t!(
+                "cockpit-github-flow-git-config-unreadable",
+                error = error.to_string()
+            ))
         })?;
         let origin = origin_url(&config).ok_or_else(|| {
-            GitHubFlowError::Repository("the repository has no origin remote".to_string())
+            GitHubFlowError::Repository(crate::t!("cockpit-github-flow-no-origin"))
         })?;
         let slug = github_slug(&origin).ok_or_else(|| {
-            GitHubFlowError::Repository("the origin remote is not hosted on GitHub".to_string())
+            GitHubFlowError::Repository(crate::t!("cockpit-github-flow-origin-not-github"))
         })?;
         let display_label = root
             .file_name()
@@ -221,9 +224,11 @@ impl std::fmt::Display for GitHubFlowError {
             | Self::CommandUnavailable(message)
             | Self::CommandFailed(message)
             | Self::InvalidOutput(message) => f.write_str(message),
-            Self::TargetChanged { expected, actual } => {
-                write!(f, "GitHub target changed from {expected} to {actual}")
-            }
+            Self::TargetChanged { expected, actual } => f.write_str(&crate::t!(
+                "cockpit-github-flow-target-changed",
+                expected = expected.clone(),
+                actual = actual.clone()
+            )),
         }
     }
 }
@@ -399,27 +404,34 @@ fn parse_bounded_list<T: for<'de> Deserialize<'de>>(
     kind: &str,
 ) -> Result<Vec<T>, GitHubFlowError> {
     if raw.len() > MAX_GITHUB_OUTPUT_BYTES {
-        return Err(GitHubFlowError::InvalidOutput(format!(
-            "GitHub {kind} response exceeded the safe size limit"
+        return Err(GitHubFlowError::InvalidOutput(crate::t!(
+            "cockpit-github-flow-response-too-large",
+            kind = kind.to_string()
         )));
     }
     let rows: Vec<T> = serde_json::from_str(raw).map_err(|error| {
-        GitHubFlowError::InvalidOutput(format!("GitHub returned malformed {kind} JSON: {error}"))
+        GitHubFlowError::InvalidOutput(crate::t!(
+            "cockpit-github-flow-malformed-json",
+            kind = kind.to_string(),
+            error = error.to_string()
+        ))
     })?;
     if rows.len() > MAX_GITHUB_LIST_ROWS {
-        return Err(GitHubFlowError::InvalidOutput(format!(
-            "GitHub returned more than {MAX_GITHUB_LIST_ROWS} {kind} rows"
+        return Err(GitHubFlowError::InvalidOutput(crate::t!(
+            "cockpit-github-flow-too-many-rows",
+            limit = (MAX_GITHUB_LIST_ROWS as i64),
+            kind = kind.to_string()
         )));
     }
     Ok(rows)
 }
 
 pub fn parse_issue_list(raw: &str) -> Result<Vec<GitHubIssue>, GitHubFlowError> {
-    parse_bounded_list(raw, "issue")
+    parse_bounded_list(raw, &crate::t!("cockpit-github-flow-kind-issue"))
 }
 
 pub fn parse_pr_list(raw: &str) -> Result<Vec<GitHubPullRequest>, GitHubFlowError> {
-    parse_bounded_list(raw, "pull-request")
+    parse_bounded_list(raw, &crate::t!("cockpit-github-flow-kind-pr"))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -529,9 +541,9 @@ impl PullRequestRevision {
             base: detail.base_ref_oid.clone(),
         };
         if !revision.is_valid() {
-            return Err(GitHubFlowError::InvalidOutput(
-                "GitHub returned an invalid PR revision".into(),
-            ));
+            return Err(GitHubFlowError::InvalidOutput(crate::t!(
+                "cockpit-github-flow-invalid-revision"
+            )));
         }
         Ok(revision)
     }
@@ -549,9 +561,7 @@ fn require_pr_revision(target: &GitHubTarget) -> Result<&PullRequestRevision, Gi
         .as_ref()
         .filter(|revision| revision.is_valid())
         .ok_or_else(|| {
-            GitHubFlowError::InvalidOutput(
-                "Reanalyze the pull request before submitting a review or merge".into(),
-            )
+            GitHubFlowError::InvalidOutput(crate::t!("cockpit-github-flow-reanalyze-required"))
         })
 }
 
@@ -563,13 +573,21 @@ fn validate_pr_revision(
     let current = PullRequestRevision::from_detail(detail)?;
     if detail.number != target.number || &current != expected || detail.state != "OPEN" {
         return Err(GitHubFlowError::TargetChanged {
-            expected: format!(
-                "{}#{} at {} against {}",
-                target.repository.slug, target.number, expected.head, expected.base
+            expected: crate::t!(
+                "cockpit-github-flow-pr-revision",
+                target = format!("{}#{}", target.repository.slug, target.number),
+                head = expected.head.clone(),
+                base = expected.base.clone()
             ),
             actual: format!(
-                "{}#{} at {} against {} ({})",
-                target.repository.slug, detail.number, current.head, current.base, detail.state
+                "{} ({})",
+                crate::t!(
+                    "cockpit-github-flow-pr-revision",
+                    target = format!("{}#{}", target.repository.slug, detail.number),
+                    head = current.head.clone(),
+                    base = current.base.clone()
+                ),
+                detail.state
             ),
         });
     }
@@ -634,29 +652,54 @@ pub enum GitHubOperation {
 
 impl GitHubOperation {
     pub fn confirmation_text(&self) -> String {
+        let revision_label = |target: &GitHubTarget| {
+            target
+                .revision
+                .as_ref()
+                .map(|revision| revision.head.clone())
+                .unwrap_or_else(|| crate::t!("cockpit-github-flow-unverified-revision"))
+        };
         match self {
             Self::CreateIssue { repository, draft } => {
                 let labels = if draft.labels.is_empty() {
-                    "none".to_string()
+                    crate::t!("cockpit-github-flow-summary-labels-none")
                 } else {
                     draft.labels.join(", ")
                 };
                 format!(
-                    "Create issue in {}\n\nTitle: {}\nLabels: {}\n\n{}",
-                    repository.slug, draft.title, labels, draft.body
+                    "{}\n\n{}\n{}\n\n{}",
+                    crate::t!(
+                        "cockpit-github-flow-confirm-create-issue",
+                        repository = repository.slug.clone()
+                    ),
+                    crate::t!(
+                        "cockpit-github-flow-summary-title",
+                        value = draft.title.clone()
+                    ),
+                    crate::t!("cockpit-github-flow-summary-labels", value = labels),
+                    draft.body
                 )
             }
             Self::CommentIssue { target, body } => format!(
-                "Comment on issue {}#{}\n\n{}",
-                target.repository.slug, target.number, body
+                "{}\n\n{}",
+                crate::t!(
+                    "cockpit-github-flow-confirm-comment-issue",
+                    target = format!("{}#{}", target.repository.slug, target.number)
+                ),
+                body
             ),
             Self::CloseIssue { target, comment } => format!(
-                "Close issue {}#{}{}",
-                target.repository.slug,
-                target.number,
+                "{}{}",
+                crate::t!(
+                    "cockpit-github-flow-confirm-close-issue",
+                    target = format!("{}#{}", target.repository.slug, target.number)
+                ),
                 comment
                     .as_deref()
-                    .map(|body| format!("\n\nClosing comment:\n{body}"))
+                    .map(|body| {
+                        let heading = crate::t!("cockpit-github-flow-confirm-closing-comment");
+                        format!("\n\n{heading}\n{body}")
+                    })
                     .unwrap_or_default()
             ),
             Self::ReviewPullRequest {
@@ -664,28 +707,21 @@ impl GitHubOperation {
                 decision,
                 body,
             } => format!(
-                "Submit {:?} review on {}#{} at {}{}",
-                decision,
-                target.repository.slug,
-                target.number,
-                target
-                    .revision
-                    .as_ref()
-                    .map(|revision| revision.head.as_str())
-                    .unwrap_or("unverified revision"),
+                "{}{}",
+                crate::t!(
+                    "cockpit-github-flow-confirm-submit-review",
+                    decision = decision.label(),
+                    target = format!("{}#{}", target.repository.slug, target.number),
+                    revision = revision_label(target)
+                ),
                 body.as_deref()
                     .map(|body| format!("\n\n{body}"))
                     .unwrap_or_default()
             ),
-            Self::MergePullRequest { target } => format!(
-                "Squash-merge pull request {}#{} at {}",
-                target.repository.slug,
-                target.number,
-                target
-                    .revision
-                    .as_ref()
-                    .map(|revision| revision.head.as_str())
-                    .unwrap_or("unverified revision")
+            Self::MergePullRequest { target } => crate::t!(
+                "cockpit-github-flow-confirm-merge",
+                target = format!("{}#{}", target.repository.slug, target.number),
+                revision = revision_label(target)
             ),
         }
     }
@@ -865,9 +901,12 @@ async fn run_gh_command(
     .await
     {
         futures_util::future::Either::Left((result, _)) => result,
-        futures_util::future::Either::Right((_, _)) => Err(GitHubFlowError::CommandFailed(
-            "GitHub CLI timed out after 60 seconds".to_string(),
-        )),
+        futures_util::future::Either::Right((_, _)) => {
+            Err(GitHubFlowError::CommandFailed(crate::t!(
+                "cockpit-github-flow-gh-timed-out",
+                seconds = (GITHUB_COMMAND_TIMEOUT.as_secs() as i64)
+            )))
+        }
     }
 }
 
@@ -899,17 +938,19 @@ async fn run_gh_command_inner(
     let stdin = match command_spec.stdin {
         Some(input) => Some((
             child.stdin.take().ok_or_else(|| {
-                GitHubFlowError::CommandFailed("GitHub CLI stdin was unavailable".to_string())
+                GitHubFlowError::CommandFailed(crate::t!(
+                    "cockpit-github-flow-gh-stdin-unavailable"
+                ))
             })?,
             input,
         )),
         None => None,
     };
     let stdout = child.stdout.take().ok_or_else(|| {
-        GitHubFlowError::CommandFailed("GitHub CLI stdout was unavailable".to_string())
+        GitHubFlowError::CommandFailed(crate::t!("cockpit-github-flow-gh-stdout-unavailable"))
     })?;
     let stderr = child.stderr.take().ok_or_else(|| {
-        GitHubFlowError::CommandFailed("GitHub CLI stderr was unavailable".to_string())
+        GitHubFlowError::CommandFailed(crate::t!("cockpit-github-flow-gh-stderr-unavailable"))
     })?;
     let write_stdin = async move {
         if let Some((mut stdin, input)) = stdin {
@@ -930,16 +971,16 @@ async fn run_gh_command_inner(
         stderr.map_err(|error| GitHubFlowError::CommandFailed(error.to_string()))?;
     let status = status.map_err(|error| GitHubFlowError::CommandFailed(error.to_string()))?;
     if stdout_overflowed || stderr_overflowed {
-        return Err(GitHubFlowError::InvalidOutput(
-            "GitHub CLI output exceeded the safe size limit".to_string(),
-        ));
+        return Err(GitHubFlowError::InvalidOutput(crate::t!(
+            "cockpit-github-flow-gh-output-too-large"
+        )));
     }
     if !status.success() {
         let detail = String::from_utf8_lossy(&stderr).trim().to_string();
         let fallback = String::from_utf8_lossy(&stdout).trim().to_string();
         return Err(GitHubFlowError::CommandFailed(if detail.is_empty() {
             if fallback.is_empty() {
-                format!("GitHub CLI exited with {status}")
+                crate::t!("cockpit-github-flow-gh-exited", status = status.to_string())
             } else {
                 fallback
             }
@@ -974,12 +1015,17 @@ pub async fn load_issue_detail(
     )
     .await?;
     if raw.len() > MAX_GITHUB_OUTPUT_BYTES {
-        return Err(GitHubFlowError::InvalidOutput(
-            "GitHub issue response exceeded the safe size limit".to_string(),
-        ));
+        return Err(GitHubFlowError::InvalidOutput(crate::t!(
+            "cockpit-github-flow-response-too-large",
+            kind = crate::t!("cockpit-github-flow-kind-issue")
+        )));
     }
     let detail: GitHubIssueDetail = serde_json::from_str(&raw).map_err(|error| {
-        GitHubFlowError::InvalidOutput(format!("GitHub returned malformed issue JSON: {error}"))
+        GitHubFlowError::InvalidOutput(crate::t!(
+            "cockpit-github-flow-malformed-json",
+            kind = crate::t!("cockpit-github-flow-kind-issue"),
+            error = error.to_string()
+        ))
     })?;
     if detail.number != target.number {
         return Err(GitHubFlowError::TargetChanged {
@@ -1017,8 +1063,10 @@ async fn load_pull_request_detail(
     )
     .await?;
     let detail: GitHubPullRequestDetail = serde_json::from_str(&raw).map_err(|error| {
-        GitHubFlowError::InvalidOutput(format!(
-            "GitHub returned malformed pull-request JSON: {error}"
+        GitHubFlowError::InvalidOutput(crate::t!(
+            "cockpit-github-flow-malformed-json",
+            kind = crate::t!("cockpit-github-flow-kind-pr"),
+            error = error.to_string()
         ))
     })?;
     if detail.number != target.number {
@@ -1099,19 +1147,22 @@ pub async fn run_structured_analysis(
     let (agent, executable_name) = match account.provider {
         Provider::Claude => (SubscriptionAgent::ClaudeCode, "claude"),
         Provider::Codex => {
-            return Err(GitHubFlowError::CommandUnavailable(
-                "Read-only GitHub analysis currently requires Claude Code: Codex MCP/apps/plugin isolation is not verified.".to_string(),
-            ));
+            return Err(GitHubFlowError::CommandUnavailable(crate::t!(
+                "cockpit-github-flow-codex-unsupported"
+            )));
         }
         Provider::Antigravity => {
-            return Err(GitHubFlowError::CommandUnavailable(
-                "Read-only GitHub analysis requires Claude Code".to_string(),
-            ));
+            return Err(GitHubFlowError::CommandUnavailable(crate::t!(
+                "cockpit-github-flow-requires-claude-code"
+            )));
         }
     };
     let executable = crate::util::path::resolve_executable(executable_name)
         .ok_or_else(|| {
-            GitHubFlowError::CommandUnavailable(format!("{executable_name} is not installed"))
+            GitHubFlowError::CommandUnavailable(crate::t!(
+                "cockpit-github-flow-cli-not-installed",
+                name = executable_name.to_string()
+            ))
         })?
         .into_owned();
     let mut installation = InstallationIdentity {
@@ -1159,16 +1210,16 @@ pub async fn run_structured_analysis(
     ) {
         RouteResult::Ready(target) => target,
         RouteResult::NoReachableAgent => {
-            return Err(GitHubFlowError::CommandUnavailable(
-                "The selected analysis account is unavailable".to_string(),
-            ));
+            return Err(GitHubFlowError::CommandUnavailable(crate::t!(
+                "cockpit-github-flow-analysis-account-unavailable"
+            )));
         }
         RouteResult::NeedsAgentChoice(_)
         | RouteResult::NeedsAccountChoice { .. }
         | RouteResult::NeedsModelChoice { .. } => {
-            return Err(GitHubFlowError::CommandUnavailable(
-                "The selected account has no unambiguous default analysis model".to_string(),
-            ));
+            return Err(GitHubFlowError::CommandUnavailable(crate::t!(
+                "cockpit-github-flow-analysis-model-ambiguous"
+            )));
         }
     };
     let mut session = SubscriptionSession::open_read_only(target, ProcessLocation::Local)
@@ -1193,24 +1244,25 @@ pub async fn run_structured_analysis(
             Some(event) => event
                 .map_err(|error| GitHubFlowError::CommandFailed(error.to_string()))?
                 .ok_or_else(|| {
-                    GitHubFlowError::CommandFailed(
-                        "The analysis agent ended without a result".to_string(),
-                    )
+                    GitHubFlowError::CommandFailed(crate::t!(
+                        "cockpit-github-flow-analysis-ended-without-result"
+                    ))
                 })?,
             None => {
                 let _ = session.cancel().await;
-                return Err(GitHubFlowError::CommandFailed(
-                    "The analysis agent was idle for 5 minutes".to_string(),
-                ));
+                return Err(GitHubFlowError::CommandFailed(crate::t!(
+                    "cockpit-github-flow-analysis-idle",
+                    minutes = ((ANALYSIS_IDLE_TIMEOUT.as_secs() / 60) as i64)
+                )));
             }
         };
         match event {
             SubscriptionEvent::TextDelta(delta) => {
                 if text.len().saturating_add(delta.len()) > MAX_GITHUB_OUTPUT_BYTES {
                     let _ = session.cancel().await;
-                    return Err(GitHubFlowError::InvalidOutput(
-                        "The analysis result exceeded the safe size limit".to_string(),
-                    ));
+                    return Err(GitHubFlowError::InvalidOutput(crate::t!(
+                        "cockpit-github-flow-analysis-too-large"
+                    )));
                 }
                 text.push_str(&delta);
             }
@@ -1225,9 +1277,9 @@ pub async fn run_structured_analysis(
             }
             SubscriptionEvent::TurnCompleted { .. } => {
                 if text.trim().is_empty() {
-                    return Err(GitHubFlowError::InvalidOutput(
-                        "The analysis agent returned an empty result".to_string(),
-                    ));
+                    return Err(GitHubFlowError::InvalidOutput(crate::t!(
+                        "cockpit-github-flow-analysis-empty"
+                    )));
                 }
                 return Ok(text);
             }
@@ -1299,6 +1351,17 @@ pub enum PrReviewDecision {
     Approve,
     Comment,
     RequestChanges,
+}
+
+impl PrReviewDecision {
+    /// Localized label shown in the review summary and the confirmation text.
+    pub fn label(self) -> String {
+        match self {
+            Self::Approve => crate::t!("cockpit-github-flow-decision-approve"),
+            Self::Comment => crate::t!("cockpit-github-flow-decision-comment"),
+            Self::RequestChanges => crate::t!("cockpit-github-flow-decision-request-changes"),
+        }
+    }
 }
 
 /// One inline review comment anchored to a file + line.
