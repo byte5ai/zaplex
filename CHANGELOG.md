@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.9.6] — 2026-11-30
+
+- Gemeinsamer Dialograhmen auch für die MCP-Löschbestätigung und die Cockpit-Dialoge „Session umbenennen“ und „Aufräumen“; ein Klick neben den Umbenennen-Dialog verwirft die Eingabe nicht mehr (#813).
+
 ## [1.9.5] — 2026-11-29
 
 - Einheitliche Bestätigungsdialoge: Angeheftetes Tab schließen, Zurückspulen, Unterhaltung löschen, Agent beenden/alle anhalten und Tab-Konfiguration entfernen nutzen den gemeinsamen Dialograhmen (Abbrechen links, Bestätigen rechts, destruktive Aktionen rot, Esc/Enter); die Texte zum Löschen einer Unterhaltung und Entfernen einer Tab-Konfiguration sind übersetzt (#813).

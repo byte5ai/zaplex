@@ -147,18 +147,16 @@ pub fn modal_body_text(text: impl Into<String>, appearance: &Appearance) -> Box<
     .finish()
 }
 
-/// The one confirmation modal: header with the caller's ✕, `body`, then the
-/// [`modal_footer`], on the standard card behind the scrim. It holds no
-/// input, so a backdrop click runs `cancel`.
-pub fn confirmation_modal<A: Action + Clone + 'static>(
+/// The card of a confirmation modal: header with the caller's ✕, `body`,
+/// then the [`modal_footer`], at the standard width. For a modal that is not
+/// itself an overlay, e.g. one placed by its host.
+pub fn confirmation_card(
     title: impl Into<String>,
     body: Box<dyn Element>,
     close: Box<dyn Element>,
     footer: Box<dyn Element>,
-    cancel: A,
-    app: &AppContext,
+    appearance: &Appearance,
 ) -> Box<dyn Element> {
-    let appearance = Appearance::as_ref(app);
     let content = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_main_axis_size(MainAxisSize::Min)
@@ -170,7 +168,20 @@ pub fn confirmation_modal<A: Action + Clone + 'static>(
         .with_child(body)
         .with_child(Container::new(footer).with_margin_top(20.).finish())
         .finish();
-    let card = modal_card(content, MODAL_WIDTH_STANDARD, appearance);
+    modal_card(content, MODAL_WIDTH_STANDARD, appearance)
+}
+
+/// The one confirmation modal: a [`confirmation_card`] centered behind the
+/// scrim. It holds no input, so a backdrop click runs `cancel`.
+pub fn confirmation_modal<A: Action + Clone + 'static>(
+    title: impl Into<String>,
+    body: Box<dyn Element>,
+    close: Box<dyn Element>,
+    footer: Box<dyn Element>,
+    cancel: A,
+    app: &AppContext,
+) -> Box<dyn Element> {
+    let card = confirmation_card(title, body, close, footer, Appearance::as_ref(app));
     modal_overlay(card, Some(cancel), app)
 }
 
