@@ -11,19 +11,17 @@
 
 use std::path::PathBuf;
 
-use pathfinder_geometry::vector::vec2f;
 use warp_core::features::FeatureFlag;
 use warp_core::ui::appearance::Appearance;
 use warpui::{
     elements::{
-        Align, Border, ChildAnchor, ChildView, ClippedScrollStateHandle, ClippedScrollable,
-        ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Element, Flex, Hoverable,
-        Icon as IconElement, MainAxisAlignment, MainAxisSize, MouseStateHandle, OffsetPositioning,
-        ParentAnchor, ParentElement, ParentOffsetBounds, Radius, ScrollbarWidth, Stack, Text,
+        Border, ChildView, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
+        CornerRadius, CrossAxisAlignment, Element, Flex, Hoverable, Icon as IconElement,
+        MainAxisAlignment, MainAxisSize, MouseStateHandle, ParentElement, Radius, ScrollbarWidth,
+        Text,
     },
     keymap::{self, FixedBinding},
     platform::Cursor,
-    ui_components::components::{Coords, UiComponent, UiComponentStyles},
     AppContext, Entity, FocusContext, SingletonEntity, TypedActionView, View, ViewContext,
     ViewHandle,
 };
@@ -34,14 +32,11 @@ use crate::{
     code::editor::{add_color, remove_color},
     settings::AISettings,
     ui_components::{
-        dialog::{dialog_styles, Dialog},
         icons::Icon,
+        modal_frame::{self, ConfirmKind},
     },
     util::git::{Commit, FileChangeEntry},
-    view_components::{
-        action_button::{ActionButton, ButtonSize, NakedTheme, SecondaryTheme},
-        DismissibleToast,
-    },
+    view_components::{action_button::ActionButton, DismissibleToast},
     workspace::ToastStack,
     workspaces::user_workspaces::UserWorkspaces,
 };
@@ -568,27 +563,21 @@ impl GitDialog {
         ViewHandle<ActionButton>,
     ) {
         let confirm_button = ctx.add_typed_action_view(move |_ctx| {
-            let mut button = ActionButton::new(confirm_label, SecondaryTheme)
-                .with_size(ButtonSize::Small)
-                .with_height(32.);
-            if let Some(icon) = confirm_icon {
-                button = button.with_icon(icon);
+            let button = modal_frame::confirm_button(
+                confirm_label,
+                ConfirmKind::Default,
+                GitDialogAction::Confirm,
+            );
+            match confirm_icon {
+                Some(icon) => button.with_icon(icon),
+                None => button,
             }
-            button.on_click(|ctx| ctx.dispatch_typed_action(GitDialogAction::Confirm))
         });
         let cancel_button = ctx.add_typed_action_view(|_ctx| {
-            ActionButton::new(crate::t!("common-cancel"), NakedTheme)
-                .with_size(ButtonSize::Small)
-                .with_height(32.)
-                .on_click(|ctx| ctx.dispatch_typed_action(GitDialogAction::Cancel))
+            modal_frame::cancel_button(crate::t!("common-cancel"), GitDialogAction::Cancel)
         });
-        let close_button = ctx.add_typed_action_view(|_ctx| {
-            ActionButton::new("", NakedTheme)
-                .with_icon(Icon::X)
-                .with_size(ButtonSize::Small)
-                .with_tooltip("ESC")
-                .on_click(|ctx| ctx.dispatch_typed_action(GitDialogAction::Cancel))
-        });
+        let close_button =
+            ctx.add_typed_action_view(|_ctx| modal_frame::close_button(GitDialogAction::Cancel));
         (confirm_button, cancel_button, close_button)
     }
 
@@ -687,74 +676,40 @@ impl GitDialog {
         }
     }
 
-    /// Builds the `Dialog` component (title, body, bottom buttons) and wraps
-    /// it in centered overlay chrome with a blurred background.
+    /// Builds the dialog on the shared modal frame: header with ✕, the
+    /// mode's body and the footer. The commit message is typed input, so a
+    /// backdrop click never closes the dialog.
     fn render_dialog(&self, app: &AppContext) -> Box<dyn Element> {
         let appearance = Appearance::as_ref(app);
-        let theme = appearance.theme();
-
-        let close = ChildView::new(&self.close_button).finish();
-        let cancel = ChildView::new(&self.cancel_button).finish();
-        let confirm = Container::new(ChildView::new(&self.confirm_button).finish())
-            .with_margin_left(8.)
-            .finish();
-
-        let body = self.render_body(app);
-
-        let surface2 = theme.surface_2();
-        let icon_color = theme.main_text_color(surface2).into_solid();
-        let header_icon = Container::new(
-            ConstrainedBox::new(
-                IconElement::new(
-                    <Icon as Into<&'static str>>::into(self.header_icon()),
-                    icon_color,
-                )
+        let content = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_main_axis_size(MainAxisSize::Min)
+            .with_child(
+                Container::new(modal_frame::modal_header(
+                    self.title().to_string(),
+                    None,
+                    ChildView::new(&self.close_button).finish(),
+                    appearance,
+                ))
+                .with_margin_bottom(16.)
                 .finish(),
             )
-            .with_width(16.)
-            .with_height(16.)
-            .finish(),
+            .with_child(self.render_body(app))
+            .with_child(
+                Container::new(modal_frame::modal_footer(
+                    ChildView::new(&self.cancel_button).finish(),
+                    ChildView::new(&self.confirm_button).finish(),
+                ))
+                .with_margin_top(20.)
+                .finish(),
+            )
+            .finish();
+        let card = modal_frame::modal_card(content, modal_frame::MODAL_WIDTH_STANDARD, appearance);
+        modal_frame::modal_overlay::<GitDialogAction>(
+            card,
+            modal_frame::unsaved_input_dismiss_action(),
+            app,
         )
-        .with_uniform_padding(8.)
-        .with_background(surface2)
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.)))
-        .finish();
-
-        let dialog = Dialog::new(
-            self.title().to_string(),
-            None,
-            UiComponentStyles {
-                width: Some(460.),
-                padding: Some(Coords::uniform(24.).bottom(12.)),
-                ..dialog_styles(appearance)
-            },
-        )
-        .with_header_icon(header_icon)
-        .with_close_button(close)
-        .with_child(body)
-        .with_separator()
-        .with_bottom_row_child(cancel)
-        .with_bottom_row_child(confirm)
-        .build()
-        .finish();
-
-        let dialog = Container::new(dialog).with_margin_top(35.).finish();
-
-        let mut stack = Stack::new();
-        stack.add_positioned_child(
-            dialog,
-            OffsetPositioning::offset_from_parent(
-                vec2f(0., 0.),
-                ParentOffsetBounds::WindowByPosition,
-                ParentAnchor::Center,
-                ChildAnchor::Center,
-            ),
-        );
-
-        Container::new(Align::new(stack.finish()).finish())
-            .with_background_color(appearance.theme().blurred_background_overlay().into())
-            .with_corner_radius(app.windows().window_corner_radius())
-            .finish()
     }
 }
 
