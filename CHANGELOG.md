@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.9.8] — 2026-11-30
+
+- Git-Dialog (Commit, Push, Pull Request) im gemeinsamen Dialograhmen: Kopf mit Schließen, Knopfleiste mit Abbrechen links und Bestätigen rechts, gemeinsamer Hintergrund; ein Klick daneben verwirft die Commit-Nachricht nicht (#813).
+
 ## [1.9.7] — 2026-11-30
 
 - SFTP-Dialoge ordnen die Knöpfe wie alle anderen Dialoge: Abbrechen bzw. Überspringen links, die bestätigende Aktion rechts (#813).
