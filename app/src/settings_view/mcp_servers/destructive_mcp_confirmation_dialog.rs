@@ -1,22 +1,20 @@
 use warpui::{
-    elements::{ChildView, Container, Dismiss, Empty},
-    ui_components::components::UiComponent,
+    elements::{ChildView, Dismiss, Empty},
     AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle,
 };
 
 use crate::{
     appearance::Appearance,
-    ui_components::dialog::{dialog_styles, Dialog},
-    view_components::action_button::{ActionButton, DangerPrimaryTheme, NakedTheme},
+    ui_components::modal_frame::{self, ConfirmKind},
+    view_components::action_button::ActionButton,
 };
 
-const DIALOG_WIDTH: f32 = 450.;
 pub enum DestructiveMCPConfirmationDialogEvent {
     Cancel,
     Confirm(DestructiveMCPConfirmationDialogVariant),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum DestructiveMCPConfirmationDialogAction {
     Cancel,
     Confirm,
@@ -71,27 +69,31 @@ impl From<&DestructiveMCPConfirmationDialogVariant>
 pub struct DestructiveMCPConfirmationDialog {
     visible: bool,
     variant: DestructiveMCPConfirmationDialogVariant,
+    close_button: ViewHandle<ActionButton>,
     cancel_button: ViewHandle<ActionButton>,
     confirm_button: ViewHandle<ActionButton>,
 }
 
 impl DestructiveMCPConfirmationDialog {
     pub fn new(ctx: &mut ViewContext<Self>) -> Self {
-        let cancel_button = ctx.add_typed_action_view(|_| {
-            ActionButton::new("", NakedTheme).on_click(|ctx| {
-                ctx.dispatch_typed_action(DestructiveMCPConfirmationDialogAction::Cancel);
-            })
+        let close_button = ctx.add_typed_action_view(|_| {
+            modal_frame::close_button(DestructiveMCPConfirmationDialogAction::Cancel)
         });
-
+        let cancel_button = ctx.add_typed_action_view(|_| {
+            modal_frame::cancel_button("", DestructiveMCPConfirmationDialogAction::Cancel)
+        });
         let confirm_button = ctx.add_typed_action_view(|_| {
-            ActionButton::new("", DangerPrimaryTheme).on_click(|ctx| {
-                ctx.dispatch_typed_action(DestructiveMCPConfirmationDialogAction::Confirm);
-            })
+            modal_frame::confirm_button(
+                "",
+                ConfirmKind::Destructive,
+                DestructiveMCPConfirmationDialogAction::Confirm,
+            )
         });
 
         Self {
             visible: false,
             variant: DestructiveMCPConfirmationDialogVariant::DeleteLocal,
+            close_button,
             cancel_button,
             confirm_button,
         }
@@ -141,20 +143,18 @@ impl View for DestructiveMCPConfirmationDialog {
         let display_options: DestructiveMCPConfirmationDialogDisplayOptions =
             (&self.variant).into();
 
-        let dialog = Dialog::new(
+        // The edit page places this card itself, so it uses the card
+        // without the full-window overlay.
+        let dialog = modal_frame::confirmation_card(
             display_options.title_text.clone(),
-            Some(display_options.description_text.clone()),
-            dialog_styles(appearance),
-        )
-        .with_bottom_row_child(ChildView::new(&self.cancel_button).finish())
-        .with_bottom_row_child(
-            Container::new(ChildView::new(&self.confirm_button).finish())
-                .with_margin_left(12.)
-                .finish(),
-        )
-        .with_width(DIALOG_WIDTH)
-        .build()
-        .finish();
+            modal_frame::modal_body_text(display_options.description_text.clone(), appearance),
+            ChildView::new(&self.close_button).finish(),
+            modal_frame::modal_footer(
+                ChildView::new(&self.cancel_button).finish(),
+                ChildView::new(&self.confirm_button).finish(),
+            ),
+            appearance,
+        );
 
         Dismiss::new(dialog)
             .prevent_interaction_with_other_elements()

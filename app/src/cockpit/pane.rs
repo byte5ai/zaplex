@@ -17,7 +17,7 @@ use warp_core::ui::color::contrast::MinimumAllowedContrast;
 use warp_core::ui::color::ContrastingColor;
 use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
-    Align, Border, ChildAnchor, ChildView, Clipped, ClippedScrollStateHandle, ClippedScrollable,
+    Border, ChildAnchor, ChildView, Clipped, ClippedScrollStateHandle, ClippedScrollable,
     ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Dismiss, Element, Empty,
     Fill as ElementFill, Flex, Hoverable, MainAxisAlignment, MainAxisSize, MouseStateHandle,
     OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds, Radius, Rect,
@@ -67,11 +67,9 @@ use crate::pane_group::{BackingView, PaneConfiguration, PaneEvent};
 #[cfg(not(target_family = "wasm"))]
 use crate::remote_server::manager::RemoteServerManager;
 use crate::search_bar::SearchBar;
-use crate::ui_components::dialog::{dialog_styles, Dialog};
 use crate::ui_components::icons;
-use crate::view_components::action_button::{
-    ActionButton, DangerPrimaryTheme, NakedTheme, PrimaryTheme,
-};
+use crate::ui_components::modal_frame::{self, ConfirmKind};
+use crate::view_components::action_button::ActionButton;
 use crate::WorkspaceAction;
 #[cfg(not(target_family = "wasm"))]
 use zaplex_remote_session::types::{has_feature, FEATURE_AGENT_TRANSCRIPT_READ_V1};
@@ -181,7 +179,6 @@ fn session_today_cost(
 const SEARCH_WIDTH: f32 = 220.0;
 /// The ⋯ drive's width.
 const ROW_MENU_WIDTH: f32 = 216.0;
-const SESSION_DIALOG_WIDTH: f32 = 440.0;
 /// The alias editor's width — fixed for the same reason the search box is.
 const ALIAS_EDITOR_WIDTH: f32 = 220.0;
 /// Size of the provider mark leading an account headline in the pane.
@@ -610,6 +607,7 @@ pub struct CockpitPaneView {
     /// One explicit rename/cleanup confirmation surface. Its payload is the
     /// complete route captured when the row menu opened, never a display label.
     session_lifecycle_dialog: Option<SessionLifecycleDialog>,
+    session_dialog_close_button: ViewHandle<ActionButton>,
     session_dialog_cancel_button: ViewHandle<ActionButton>,
     session_rename_confirm_button: ViewHandle<ActionButton>,
     session_cleanup_confirm_button: ViewHandle<ActionButton>,
@@ -839,26 +837,28 @@ impl CockpitPaneView {
                 bar
             })
         };
+        let session_dialog_close_button = ctx.add_typed_action_view(|_| {
+            modal_frame::close_button(CockpitPaneAction::CancelSessionLifecycleDialog)
+        });
         let session_dialog_cancel_button = ctx.add_typed_action_view(|_| {
-            ActionButton::new(crate::t!("common-cancel"), NakedTheme).on_click(|ctx| {
-                ctx.dispatch_typed_action(CockpitPaneAction::CancelSessionLifecycleDialog);
-            })
+            modal_frame::cancel_button(
+                crate::t!("common-cancel"),
+                CockpitPaneAction::CancelSessionLifecycleDialog,
+            )
         });
         let session_rename_confirm_button = ctx.add_typed_action_view(|_| {
-            ActionButton::new(crate::t!("cockpit-session-rename-confirm"), PrimaryTheme).on_click(
-                |ctx| {
-                    ctx.dispatch_typed_action(CockpitPaneAction::ConfirmSessionRename);
-                },
+            modal_frame::confirm_button(
+                crate::t!("cockpit-session-rename-confirm"),
+                ConfirmKind::Default,
+                CockpitPaneAction::ConfirmSessionRename,
             )
         });
         let session_cleanup_confirm_button = ctx.add_typed_action_view(|_| {
-            ActionButton::new(
+            modal_frame::confirm_button(
                 crate::t!("cockpit-session-cleanup-confirm"),
-                DangerPrimaryTheme,
+                ConfirmKind::Destructive,
+                CockpitPaneAction::ConfirmClaudeCleanup,
             )
-            .on_click(|ctx| {
-                ctx.dispatch_typed_action(CockpitPaneAction::ConfirmClaudeCleanup);
-            })
         });
         ctx.subscribe_to_view(&search, |me: &mut Self, editor, event, ctx| {
             if matches!(event, EditorEvent::Edited(_)) {
@@ -897,6 +897,7 @@ impl CockpitPaneView {
             row_dots_states: HashMap::new(),
             sort_header_states: HashMap::new(),
             session_lifecycle_dialog: None,
+            session_dialog_close_button,
             session_dialog_cancel_button,
             session_rename_confirm_button,
             session_cleanup_confirm_button,
@@ -1850,7 +1851,10 @@ impl CockpitPaneView {
                     .with_main_axis_size(MainAxisSize::Min)
                     .with_child(
                         ConstrainedBox::new(ChildView::new(editor).finish())
-                            .with_width(SESSION_DIALOG_WIDTH - 40.0)
+                            .with_width(
+                                modal_frame::MODAL_WIDTH_STANDARD
+                                    - 2.0 * modal_frame::MODAL_PADDING,
+                            )
                             .finish(),
                     );
                 if let Some(error) = validation_error {
@@ -1890,48 +1894,35 @@ impl CockpitPaneView {
                 )
             }
         };
-        let cancel = ChildView::new(&self.session_dialog_cancel_button).finish();
-        let confirm = Container::new(confirm).with_margin_left(8.0).finish();
-        let mut dialog = Dialog::new(
+        let body = match child {
+            Some(child) => Flex::column()
+                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                .with_main_axis_size(MainAxisSize::Min)
+                .with_spacing(12.0)
+                .with_child(modal_frame::modal_body_text(body, appearance))
+                .with_child(child)
+                .finish(),
+            None => modal_frame::modal_body_text(body, appearance),
+        };
+        let card = modal_frame::confirmation_card(
             title,
-            Some(body),
-            UiComponentStyles {
-                width: Some(SESSION_DIALOG_WIDTH),
-                ..dialog_styles(appearance)
-            },
-        )
-        .with_bottom_row_child(cancel)
-        .with_bottom_row_child(confirm);
-        if let Some(child) = child {
-            dialog = dialog.with_child(child);
-        }
-        let dialog = Container::new(
-            dialog
-                .build()
-                .prevent_interaction_with_other_elements()
-                .on_dismiss(|ctx, _| {
-                    ctx.dispatch_typed_action(CockpitPaneAction::CancelSessionLifecycleDialog);
-                })
-                .finish(),
-        )
-        .with_margin_top(35.0)
-        .finish();
-        let mut stack = Stack::new();
-        stack.add_positioned_child(
-            dialog,
-            OffsetPositioning::offset_from_parent(
-                vec2f(0.0, 0.0),
-                ParentOffsetBounds::WindowByPosition,
-                ParentAnchor::Center,
-                ChildAnchor::Center,
+            body,
+            ChildView::new(&self.session_dialog_close_button).finish(),
+            modal_frame::modal_footer(
+                ChildView::new(&self.session_dialog_cancel_button).finish(),
+                confirm,
             ),
+            appearance,
         );
-        Some(
-            Container::new(Align::new(stack.finish()).finish())
-                .with_background_color(warp_core::ui::theme::Fill::blur().into())
-                .with_corner_radius(app.windows().window_corner_radius())
-                .finish(),
-        )
+        // Renaming holds typed input, so a stray backdrop click must not
+        // discard it; the cleanup confirmation holds none.
+        let dismiss = match state {
+            SessionLifecycleDialog::Rename { .. } => modal_frame::unsaved_input_dismiss_action(),
+            SessionLifecycleDialog::Cleanup { .. } => {
+                Some(CockpitPaneAction::CancelSessionLifecycleDialog)
+            }
+        };
+        Some(modal_frame::modal_overlay(card, dismiss, app))
     }
 
     fn wrap_session_lifecycle_dialog(
