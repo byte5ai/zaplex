@@ -8,9 +8,9 @@ use settings::Setting;
 use warpui::{
     AppContext, Entity, SingletonEntity, TypedActionView, View, ViewContext, ViewHandle,
     elements::{
-        ChildAnchor, Container, CrossAxisAlignment, Dismiss, Element, Flex, MainAxisSize,
-        MouseStateHandle, OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds,
-        Stack, Text,
+        ChildAnchor, ChildView, Container, CrossAxisAlignment, Dismiss, Element, Flex,
+        MainAxisSize, MouseStateHandle, OffsetPositioning, ParentAnchor, ParentElement,
+        ParentOffsetBounds, Stack, Text,
     },
     ui_components::{
         button::ButtonVariant,
@@ -32,6 +32,8 @@ use crate::settings::{
     CloudSyncTokenStore, GITHUB_TOKEN_KEY, SSH_SYNC_SECRET_KEY,
 };
 use crate::ssh_manager::{SshTreeChangedEvent, SshTreeChangedNotifier};
+use crate::ui_components::modal_frame::{self, ConfirmKind};
+use crate::view_components::action_button::ActionButton;
 
 use warp_ssh_manager::{DbVersionStore, SshSyncProvider, SyncMetaRepository, with_conn};
 use zap_sync::{GistClient, SyncEngine, SyncPlatform, SyncResult};
@@ -39,7 +41,6 @@ use zeroize::Zeroizing;
 
 const INPUT_AREA_MAX_WIDTH: f32 = 420.0;
 const BUTTON_PADDING: f32 = 6.0;
-const DIALOG_WIDTH: f32 = 450.0;
 
 /// Sync direction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,6 +121,10 @@ pub enum CloudSyncPageAction {
     CancelUploadConfirm,
     /// Toggle auto-sync switch.
     ToggleAutoSync,
+    /// The confirming button of whichever sync dialog is open.
+    ConfirmOpenDialog,
+    /// Cancel, ✕ or a backdrop click on whichever sync dialog is open.
+    CancelOpenDialog,
 }
 
 /// Cloud sync settings page view.
@@ -133,8 +138,11 @@ pub struct CloudSyncPageView {
     clear_sync_secret_state: MouseStateHandle,
     upload_mouse: MouseStateHandle,
     download_mouse: MouseStateHandle,
-    conflict_force_mouse: MouseStateHandle,
-    conflict_cancel_mouse: MouseStateHandle,
+    dialog_close_button: ViewHandle<ActionButton>,
+    dialog_cancel_button: ViewHandle<ActionButton>,
+    force_upload_button: ViewHandle<ActionButton>,
+    download_confirm_button: ViewHandle<ActionButton>,
+    upload_confirm_button: ViewHandle<ActionButton>,
     sync_state: SyncState,
     conflict_visible: bool,
     conflict_local_version: i64,
@@ -147,13 +155,9 @@ pub struct CloudSyncPageView {
     /// Token snapshot captured when opening download confirmation dialog, used directly during Confirm,
     /// avoiding issues when user switches platforms or clears token during confirmation.
     download_confirm_token: String,
-    download_confirm_mouse: MouseStateHandle,
-    download_confirm_cancel_mouse: MouseStateHandle,
     upload_confirm_visible: bool,
     upload_confirm_platform: SyncPlatform,
     upload_confirm_token: String,
-    upload_confirm_mouse: MouseStateHandle,
-    upload_confirm_cancel_mouse: MouseStateHandle,
     cached_version: String,
     cached_last_sync_time: String,
     cached_last_sync_platform: String,
@@ -269,8 +273,36 @@ impl CloudSyncPageView {
             clear_sync_secret_state: MouseStateHandle::default(),
             upload_mouse: MouseStateHandle::default(),
             download_mouse: MouseStateHandle::default(),
-            conflict_force_mouse: MouseStateHandle::default(),
-            conflict_cancel_mouse: MouseStateHandle::default(),
+            dialog_close_button: ctx.add_typed_action_view(|_| {
+                modal_frame::close_button(CloudSyncPageAction::CancelOpenDialog)
+            }),
+            dialog_cancel_button: ctx.add_typed_action_view(|_| {
+                modal_frame::cancel_button(
+                    crate::t!("common-cancel"),
+                    CloudSyncPageAction::CancelOpenDialog,
+                )
+            }),
+            force_upload_button: ctx.add_typed_action_view(|_| {
+                modal_frame::confirm_button(
+                    crate::t!("settings-cloud-sync-force-upload"),
+                    ConfirmKind::Destructive,
+                    CloudSyncPageAction::ConfirmOpenDialog,
+                )
+            }),
+            download_confirm_button: ctx.add_typed_action_view(|_| {
+                modal_frame::confirm_button(
+                    crate::t!("settings-cloud-sync-download-confirm-button"),
+                    ConfirmKind::Default,
+                    CloudSyncPageAction::ConfirmOpenDialog,
+                )
+            }),
+            upload_confirm_button: ctx.add_typed_action_view(|_| {
+                modal_frame::confirm_button(
+                    crate::t!("settings-cloud-sync-upload-confirm-button"),
+                    ConfirmKind::Default,
+                    CloudSyncPageAction::ConfirmOpenDialog,
+                )
+            }),
             sync_state: SyncState::Idle,
             conflict_visible: false,
             conflict_local_version: 0,
@@ -280,13 +312,9 @@ impl CloudSyncPageView {
             download_confirm_visible: false,
             download_confirm_platform: SyncPlatform::GitHub,
             download_confirm_token: String::new(),
-            download_confirm_mouse: MouseStateHandle::default(),
-            download_confirm_cancel_mouse: MouseStateHandle::default(),
             upload_confirm_visible: false,
             upload_confirm_platform: SyncPlatform::GitHub,
             upload_confirm_token: String::new(),
-            upload_confirm_mouse: MouseStateHandle::default(),
-            upload_confirm_cancel_mouse: MouseStateHandle::default(),
             cached_version: String::new(),
             cached_last_sync_time: String::new(),
             cached_last_sync_platform: String::new(),
@@ -397,9 +425,8 @@ impl CloudSyncPageView {
     /// Must be called from this View's render path to ensure click events can route back to handle_action
     /// (rendering overlay from SettingsView would lose view chain).
     fn build_modal_element(&self, appearance: &Appearance) -> Option<Box<dyn Element>> {
-        use crate::ui_components::dialog::{Dialog, dialog_styles};
-        if self.conflict_visible {
-            let description_text = if self.conflict_local_version == self.conflict_remote_version {
+        let (title, description, confirm_button) = if self.conflict_visible {
+            let description = if self.conflict_local_version == self.conflict_remote_version {
                 crate::t!("settings-cloud-sync-conflict-description-equal")
             } else {
                 crate::t!(
@@ -408,199 +435,46 @@ impl CloudSyncPageView {
                     local = self.conflict_local_version.to_string()
                 )
             };
-
-            let force_button = Container::new(
-                appearance
-                    .ui_builder()
-                    .button(ButtonVariant::Warn, self.conflict_force_mouse.clone())
-                    .with_style(UiComponentStyles {
-                        font_size: Some(appearance.ui_font_body()),
-                        padding: Some(Coords::uniform(BUTTON_PADDING)),
-                        ..Default::default()
-                    })
-                    .with_text_label(crate::t!("settings-cloud-sync-force-upload"))
-                    .build()
-                    .on_click({
-                        let platform = self.conflict_platform;
-                        move |ctx, _, _| {
-                            ctx.dispatch_typed_action(CloudSyncPageAction::ForceUpload {
-                                platform,
-                            });
-                        }
-                    })
-                    .finish(),
-            )
-            .with_margin_left(12.)
-            .finish();
-
-            let cancel_button = appearance
-                .ui_builder()
-                .button(ButtonVariant::Secondary, self.conflict_cancel_mouse.clone())
-                .with_style(UiComponentStyles {
-                    font_size: Some(appearance.ui_font_body()),
-                    padding: Some(Coords::uniform(BUTTON_PADDING)),
-                    ..Default::default()
-                })
-                .with_text_label(crate::t!("common-cancel"))
-                .build()
-                .on_click(|ctx, _, _| {
-                    ctx.dispatch_typed_action(CloudSyncPageAction::CancelConflict);
-                })
-                .finish();
-
-            let dialog = Dialog::new(
+            (
                 crate::t!("settings-cloud-sync-conflict-title"),
-                Some(description_text),
-                dialog_styles(appearance),
+                description,
+                &self.force_upload_button,
             )
-            .with_bottom_row_child(cancel_button)
-            .with_bottom_row_child(force_button)
-            .with_width(DIALOG_WIDTH)
-            .build()
-            .finish();
-
-            return Some(
-                Dismiss::new(dialog)
-                    .prevent_interaction_with_other_elements()
-                    .on_dismiss(|ctx, _app| {
-                        ctx.dispatch_typed_action(CloudSyncPageAction::CancelConflict);
-                    })
-                    .finish(),
-            );
-        }
-
-        if self.download_confirm_visible {
-            let confirm_button = Container::new(
-                appearance
-                    .ui_builder()
-                    .button(ButtonVariant::Accent, self.download_confirm_mouse.clone())
-                    .with_style(UiComponentStyles {
-                        font_size: Some(appearance.ui_font_body()),
-                        padding: Some(Coords::uniform(BUTTON_PADDING)),
-                        ..Default::default()
-                    })
-                    .with_text_label(crate::t!("settings-cloud-sync-download-confirm-button"))
-                    .build()
-                    .on_click({
-                        let platform = self.download_confirm_platform;
-                        move |ctx, _, _| {
-                            ctx.dispatch_typed_action(CloudSyncPageAction::ConfirmDownload {
-                                platform,
-                            });
-                        }
-                    })
-                    .finish(),
-            )
-            .with_margin_left(12.)
-            .finish();
-
-            let cancel_button = appearance
-                .ui_builder()
-                .button(
-                    ButtonVariant::Secondary,
-                    self.download_confirm_cancel_mouse.clone(),
-                )
-                .with_style(UiComponentStyles {
-                    font_size: Some(appearance.ui_font_body()),
-                    padding: Some(Coords::uniform(BUTTON_PADDING)),
-                    ..Default::default()
-                })
-                .with_text_label(crate::t!("common-cancel"))
-                .build()
-                .on_click(|ctx, _, _| {
-                    ctx.dispatch_typed_action(CloudSyncPageAction::CancelDownloadConfirm);
-                })
-                .finish();
-
-            let dialog = Dialog::new(
+        } else if self.download_confirm_visible {
+            (
                 crate::t!("settings-cloud-sync-download-confirm-title"),
-                Some(crate::t!(
-                    "settings-cloud-sync-download-confirm-description"
-                )),
-                dialog_styles(appearance),
+                crate::t!("settings-cloud-sync-download-confirm-description"),
+                &self.download_confirm_button,
             )
-            .with_bottom_row_child(cancel_button)
-            .with_bottom_row_child(confirm_button)
-            .with_width(DIALOG_WIDTH)
-            .build()
-            .finish();
-
-            return Some(
-                Dismiss::new(dialog)
-                    .prevent_interaction_with_other_elements()
-                    .on_dismiss(|ctx, _app| {
-                        ctx.dispatch_typed_action(CloudSyncPageAction::CancelDownloadConfirm);
-                    })
-                    .finish(),
-            );
-        }
-
-        if self.upload_confirm_visible {
-            // Use Accent (theme primary color) not Warn (yellow warning color); only Force Upload uses Warn.
-            let confirm_button = Container::new(
-                appearance
-                    .ui_builder()
-                    .button(ButtonVariant::Accent, self.upload_confirm_mouse.clone())
-                    .with_style(UiComponentStyles {
-                        font_size: Some(appearance.ui_font_body()),
-                        padding: Some(Coords::uniform(BUTTON_PADDING)),
-                        ..Default::default()
-                    })
-                    .with_text_label(crate::t!("settings-cloud-sync-upload-confirm-button"))
-                    .build()
-                    .on_click({
-                        let platform = self.upload_confirm_platform;
-                        move |ctx, _, _| {
-                            ctx.dispatch_typed_action(CloudSyncPageAction::ConfirmUpload {
-                                platform,
-                            });
-                        }
-                    })
-                    .finish(),
-            )
-            .with_margin_left(12.)
-            .finish();
-
-            let cancel_button = appearance
-                .ui_builder()
-                .button(
-                    ButtonVariant::Secondary,
-                    self.upload_confirm_cancel_mouse.clone(),
-                )
-                .with_style(UiComponentStyles {
-                    font_size: Some(appearance.ui_font_body()),
-                    padding: Some(Coords::uniform(BUTTON_PADDING)),
-                    ..Default::default()
-                })
-                .with_text_label(crate::t!("common-cancel"))
-                .build()
-                .on_click(|ctx, _, _| {
-                    ctx.dispatch_typed_action(CloudSyncPageAction::CancelUploadConfirm);
-                })
-                .finish();
-
-            let dialog = Dialog::new(
+        } else if self.upload_confirm_visible {
+            (
                 crate::t!("settings-cloud-sync-upload-confirm-title"),
-                Some(crate::t!("settings-cloud-sync-upload-confirm-description")),
-                dialog_styles(appearance),
+                crate::t!("settings-cloud-sync-upload-confirm-description"),
+                &self.upload_confirm_button,
             )
-            .with_bottom_row_child(cancel_button)
-            .with_bottom_row_child(confirm_button)
-            .with_width(DIALOG_WIDTH)
-            .build()
-            .finish();
-
-            return Some(
-                Dismiss::new(dialog)
-                    .prevent_interaction_with_other_elements()
-                    .on_dismiss(|ctx, _app| {
-                        ctx.dispatch_typed_action(CloudSyncPageAction::CancelUploadConfirm);
-                    })
-                    .finish(),
-            );
-        }
-
-        None
+        } else {
+            return None;
+        };
+        // The page centers this card itself, so it uses the card without the
+        // full-window overlay; a backdrop click cancels like the buttons.
+        let card = modal_frame::confirmation_card(
+            title,
+            modal_frame::modal_body_text(description, appearance),
+            ChildView::new(&self.dialog_close_button).finish(),
+            modal_frame::modal_footer(
+                ChildView::new(&self.dialog_cancel_button).finish(),
+                ChildView::new(confirm_button).finish(),
+            ),
+            appearance,
+        );
+        Some(
+            Dismiss::new(card)
+                .prevent_interaction_with_other_elements()
+                .on_dismiss(|ctx, _app| {
+                    ctx.dispatch_typed_action(CloudSyncPageAction::CancelOpenDialog);
+                })
+                .finish(),
+        )
     }
 
     /// Refresh sync status cache.
@@ -1082,6 +956,36 @@ impl TypedActionView for CloudSyncPageView {
                 }
                 self.refresh_sync_cache();
                 ctx.notify();
+            }
+            CloudSyncPageAction::ConfirmOpenDialog => {
+                let action = if self.conflict_visible {
+                    CloudSyncPageAction::ForceUpload {
+                        platform: self.conflict_platform,
+                    }
+                } else if self.download_confirm_visible {
+                    CloudSyncPageAction::ConfirmDownload {
+                        platform: self.download_confirm_platform,
+                    }
+                } else if self.upload_confirm_visible {
+                    CloudSyncPageAction::ConfirmUpload {
+                        platform: self.upload_confirm_platform,
+                    }
+                } else {
+                    return;
+                };
+                self.handle_action(&action, ctx);
+            }
+            CloudSyncPageAction::CancelOpenDialog => {
+                let action = if self.conflict_visible {
+                    CloudSyncPageAction::CancelConflict
+                } else if self.download_confirm_visible {
+                    CloudSyncPageAction::CancelDownloadConfirm
+                } else if self.upload_confirm_visible {
+                    CloudSyncPageAction::CancelUploadConfirm
+                } else {
+                    return;
+                };
+                self.handle_action(&action, ctx);
             }
             CloudSyncPageAction::ForceUpload { platform } => {
                 let platform = *platform;
