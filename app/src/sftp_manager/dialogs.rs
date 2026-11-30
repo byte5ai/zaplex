@@ -250,8 +250,8 @@ fn render_confirm_dialog(
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_main_axis_alignment(MainAxisAlignment::End)
         .with_spacing(8.0)
-        .with_child(confirm_btn)
         .with_child(cancel_btn)
+        .with_child(confirm_btn)
         .finish();
 
     let button_stack = Flex::column()
@@ -362,8 +362,8 @@ fn render_cross_conn_conflict(
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_main_axis_alignment(MainAxisAlignment::End)
         .with_spacing(8.0)
-        .with_child(overwrite_btn)
         .with_child(skip_btn)
+        .with_child(overwrite_btn)
         .finish();
 
     let content = Flex::column()
@@ -834,8 +834,8 @@ fn render_rename(
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_main_axis_alignment(MainAxisAlignment::End)
         .with_spacing(8.0)
-        .with_child(confirm_btn)
         .with_child(cancel_btn)
+        .with_child(confirm_btn)
         .finish();
 
     let content = Flex::column()
@@ -899,8 +899,8 @@ fn render_create_folder(
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_main_axis_alignment(MainAxisAlignment::End)
         .with_spacing(8.0)
-        .with_child(confirm_btn)
         .with_child(cancel_btn)
+        .with_child(confirm_btn)
         .finish();
 
     let content = Flex::column()
