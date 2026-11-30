@@ -156,3 +156,83 @@ fn conflict_actions_fit_inside_the_dialog_and_the_last_action_is_clickable() {
         }
     });
 }
+
+struct ConfirmDialogTestView {
+    handles: [MouseStateHandle; 3],
+}
+
+impl Entity for ConfirmDialogTestView {
+    type Event = ();
+}
+
+impl TypedActionView for ConfirmDialogTestView {
+    type Action = SftpBrowserAction;
+
+    fn handle_action(&mut self, _: &Self::Action, _: &mut ViewContext<Self>) {}
+}
+
+impl View for ConfirmDialogTestView {
+    fn ui_name() -> &'static str {
+        "ConfirmDialogTestView"
+    }
+
+    fn render(&self, app: &AppContext) -> Box<dyn Element> {
+        let dialog = render_confirm_dialog(
+            "Delete file",
+            "This can't be undone.",
+            "Delete",
+            SftpBrowserAction::CloseDialog,
+            DIALOG_MAX_WIDTH,
+            0.0,
+            Appearance::as_ref(app),
+            self.handles[0].clone(),
+            self.handles[1].clone(),
+            self.handles[2].clone(),
+        );
+        let mut stack = Stack::new();
+        stack.add_overlay_child(Align::new(dialog).finish());
+        stack.finish()
+    }
+}
+
+#[test]
+fn confirm_dialog_puts_cancel_left_of_the_confirming_action() {
+    App::test((), |mut app| async move {
+        crate::test_util::settings::initialize_settings_for_tests(&mut app);
+        app.add_singleton_model(|_| Appearance::mock());
+        let (window_id, _view) =
+            app.add_window(WindowStyle::NotStealFocus, |_| ConfirmDialogTestView {
+                handles: std::array::from_fn(|_| MouseStateHandle::default()),
+            });
+        let root_view_id = app.root_view_id(window_id).unwrap();
+        let presenter = Rc::new(RefCell::new(Presenter::new(window_id)));
+        app.update(|ctx| {
+            presenter.borrow_mut().invalidate(
+                WindowInvalidation {
+                    updated: HashSet::from([root_view_id]),
+                    ..Default::default()
+                },
+                ctx,
+            );
+            presenter.borrow_mut().build_scene(
+                vec2f(DIALOG_MAX_WIDTH, DIALOG_MAX_HEIGHT),
+                1.0,
+                None,
+                ctx,
+            );
+        });
+        let position = |id: &str| {
+            presenter
+                .borrow()
+                .position_cache()
+                .get_position(id)
+                .unwrap_or_else(|| panic!("missing {id}"))
+        };
+        let cancel = position("sftp_btn:dialog_cancel");
+        let confirm = position("sftp_btn:dialog_confirm");
+        assert!(
+            cancel.max_x() <= confirm.min_x(),
+            "Cancel must sit left of the confirming action like every other dialog"
+        );
+    });
+}
