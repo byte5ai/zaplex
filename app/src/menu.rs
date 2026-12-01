@@ -41,7 +41,9 @@ use tooltip::MenuTooltip;
 pub const CHEVRON_RIGHT_ALIGN_SVG_PATH: &str = "bundled/svg/chevron-right-align.svg";
 
 pub const SUBMENU_OVERLAP: f32 = 8.;
-const MENU_VERTICAL_PADDING: f32 = 9.;
+pub const MENU_VERTICAL_PADDING: f32 = 9.;
+/// Corner radius of every menu box.
+pub const MENU_CORNER_RADIUS: f32 = 5.;
 pub const MENU_ITEM_VERTICAL_PADDING: f32 = 5.;
 pub const MENU_ITEM_HORIZONTAL_PADDING: f32 = 14.;
 pub const SEPARATOR_VERTICAL_MARGIN: f32 = 4.;
@@ -1766,6 +1768,11 @@ impl<A: Action + Clone> MenuItem<A> {
 }
 
 pub const DEFAULT_WIDTH: f32 = 186.;
+
+/// The shadow under every menu box.
+pub fn menu_drop_shadow() -> DropShadow {
+    DropShadow::new_with_standard_offset_and_spread(DROP_SHADOW_COLOR)
+}
 const DEFAULT_HEIGHT: f32 = 140.;
 
 #[derive(Copy, Clone, Debug)]
@@ -3170,9 +3177,9 @@ impl<A: Action + Clone> SubMenu<A> {
             .enumerate()
             .for_each(|(depth, submenu)| {
                 let corner_radius = if flatten_bottom_corners && depth == 0 {
-                    CornerRadius::with_top(Radius::Pixels(5.))
+                    CornerRadius::with_top(Radius::Pixels(MENU_CORNER_RADIUS))
                 } else {
-                    CornerRadius::with_all(Radius::Pixels(5.))
+                    CornerRadius::with_all(Radius::Pixels(MENU_CORNER_RADIUS))
                 };
 
                 // At depth 0, place pinned header/footer inside the styled container
@@ -3243,9 +3250,7 @@ impl<A: Action + Clone> SubMenu<A> {
                 );
 
                 if with_drop_shadow {
-                    menu = menu.with_drop_shadow(DropShadow::new_with_standard_offset_and_spread(
-                        DROP_SHADOW_COLOR,
-                    ));
+                    menu = menu.with_drop_shadow(menu_drop_shadow());
                 }
 
                 if depth == 0 {
