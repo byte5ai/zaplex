@@ -10,9 +10,9 @@ use warp_core::ui::appearance::Appearance;
 use warp_core::ui::icons::Icon;
 use warpui::elements::{
     Align, Border, ChildView, Clipped, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
-    Dismiss, Flex, Hoverable, MainAxisAlignment, MainAxisSize, MouseStateHandle, ParentElement,
-    Radius, SavePosition, Shrinkable, SizeConstraintCondition, SizeConstraintSwitch, Text, Wrap,
-    WrapFill,
+    Dismiss, DropShadow, Flex, Hoverable, MainAxisAlignment, MainAxisSize, MouseStateHandle,
+    ParentElement, Radius, SavePosition, Shrinkable, SizeConstraintCondition, SizeConstraintSwitch,
+    Text, Wrap, WrapFill,
 };
 use warpui::platform::Cursor;
 use warpui::ui_components::{button::ButtonVariant, components::UiComponent};
@@ -24,6 +24,7 @@ use crate::sftp_manager::browser::SftpBrowserAction;
 use crate::sftp_manager::types::{
     format_size, Dialog, FileEntry, TargetPickerRow, TransferDirection,
 };
+use crate::ui_components::modal_frame;
 
 /// Maximum dialog width.
 const DIALOG_MAX_WIDTH: f32 = 360.0;
@@ -42,15 +43,17 @@ const BUTTON_STACK_BREAKPOINT: f32 = 280.0;
 /// The German changed-host-key action needs more room than ordinary actions.
 const HOST_KEY_BUTTON_STACK_BREAKPOINT: f32 = 400.0;
 
-/// Dialog shell container.
-///
-/// Provides uniform background color, corner radius, border, and padding.
+/// Dialog shell container: the shared modal card's surface, hairline,
+/// radius and shadow, with the tighter padding the narrow file panes need.
 fn dialog_shell(content: Box<dyn Element>, appearance: &Appearance) -> Box<dyn Element> {
     let theme = appearance.theme();
     Container::new(content)
-        .with_background(theme.surface_1())
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
-        .with_border(Border::all(1.0).with_border_fill(theme.surface_3()))
+        .with_background(theme.background())
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
+            modal_frame::MODAL_RADIUS,
+        )))
+        .with_border(Border::all(1.0).with_border_fill(theme.outline()))
+        .with_drop_shadow(DropShadow::default())
         .with_uniform_padding(DIALOG_PADDING)
         .finish()
 }
