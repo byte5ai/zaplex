@@ -2224,12 +2224,11 @@ impl SshManagerPanel {
                 }
                 let json = String::from_utf8_lossy(&output.stdout).into_owned();
                 let peers = crate::cockpit::tailscale::parse_tailscale_status(&json);
-                let saved_hosts = tokio::task::spawn_blocking(|| {
-                    warp_ssh_manager::with_conn(|conn| saved_server_hosts(conn))
-                })
-                .await
-                .map_err(|error| error.to_string())?
-                .map_err(|error| error.to_string())?;
+                let saved_hosts =
+                    tokio::task::spawn_blocking(|| warp_ssh_manager::with_conn(saved_server_hosts))
+                        .await
+                        .map_err(|error| error.to_string())?
+                        .map_err(|error| error.to_string())?;
                 Ok((peers, saved_hosts))
             },
             |me, result, ctx| {

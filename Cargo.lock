@@ -14078,7 +14078,7 @@ dependencies = [
 
 [[package]]
 name = "warp"
-version = "1.9.16"
+version = "1.9.17"
 dependencies = [
  "addr",
  "aho-corasick",

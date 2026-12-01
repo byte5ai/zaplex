@@ -36,7 +36,7 @@ use warpui::platform::Cursor;
 use warpui::{
     AppContext, Entity, SingletonEntity as _, TypedActionView, View, ViewContext, ViewHandle,
 };
-use zaplex_cockpit::{session_key, FleetTree};
+use zaplex_cockpit::{session_key, FleetTree, HostNode};
 
 use crate::appearance::Appearance;
 use crate::cockpit::model::{CockpitEvent, CockpitModel};
@@ -249,14 +249,15 @@ impl AttentionInbox {
     /// a second copy of a live agent.
     fn render_row(
         &self,
-        host: &str,
-        host_id: Option<&str>,
-        is_local: bool,
+        host_node: &HostNode,
         project: &str,
         session: &zaplex_cockpit::SessionSnapshot,
         selected: bool,
         appearance: &Appearance,
     ) -> Box<dyn Element> {
+        let host = host_node.host.as_str();
+        let host_id = host_node.host_id.as_deref();
+        let is_local = host_node.is_local;
         let theme = appearance.theme();
         let family = appearance.ui_font_family();
         let body = appearance.ui_font_body();
@@ -389,9 +390,7 @@ impl AttentionInbox {
                         list = list.with_child(
                             SavePosition::new(
                                 self.render_row(
-                                    &host.host,
-                                    host.host_id.as_deref(),
-                                    host.is_local,
+                                    host,
                                     &project.name,
                                     session,
                                     selected_key == Some(key.as_str()),
