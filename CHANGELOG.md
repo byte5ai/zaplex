@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.9.16] — 2026-12-01
+
+- Sicherheit: hpke auf 0.15.2 aktualisiert; damit kommt curve25519-dalek 5.1.0, das die Lücke RUSTSEC-2026-0620 schließt.
+
 ## [1.9.15] — 2026-12-01
 
 - SFTP-Dialoge haben die Fläche, den Rand, den Eckenradius und den Schatten des gemeinsamen Dialograhmens; die kompakten Abstände für schmale Dateibereiche bleiben (#813).

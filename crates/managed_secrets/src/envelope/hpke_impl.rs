@@ -8,7 +8,6 @@ use hpke::{
     kdf::HkdfSha256,
     kem::X25519HkdfSha256,
 };
-use rand::{SeedableRng as _, rngs::StdRng};
 use tink_core::TinkError;
 use tink_proto::{HpkeAead, HpkeKdf, HpkeKem, prost::Message};
 
@@ -36,18 +35,15 @@ impl HpkeSuite {
         context_info: &[u8],
         plaintext: &[u8],
     ) -> Result<Vec<u8>, TinkError> {
-        let mut rng = StdRng::from_os_rng();
-
         macro_rules! do_seal {
             ($aead_ty:ty) => {{
                 let (encapped_key, ciphertext) =
-                    hpke::single_shot_seal::<$aead_ty, HkdfSha256, X25519HkdfSha256, _>(
+                    hpke::single_shot_seal::<$aead_ty, HkdfSha256, X25519HkdfSha256>(
                         &OpModeS::Base,
                         public_key,
                         context_info,
                         plaintext,
                         &[],
-                        &mut rng,
                     )
                     .map_err(|e| TinkError::from(format!("HpkeSuite::seal failed: {e:?}")))?;
                 let mut output = encapped_key.to_bytes().to_vec();
