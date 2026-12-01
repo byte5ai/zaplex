@@ -7,14 +7,16 @@
 use pathfinder_geometry::vector::Vector2F;
 use warp_core::ui::appearance::Appearance;
 use warpui::elements::{
-    Border, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Dismiss, Flex, Hoverable,
+    ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Dismiss, Flex, Hoverable,
     MainAxisSize, MouseStateHandle, ParentElement, Radius, SavePosition, Text,
 };
 use warpui::platform::Cursor;
 use warpui::Element;
 
-/// Right-click menu width
-const CONTEXT_MENU_WIDTH: f32 = 150.0;
+use crate::menu::{
+    menu_drop_shadow, DEFAULT_WIDTH as MENU_WIDTH, MENU_CORNER_RADIUS,
+    MENU_ITEM_HORIZONTAL_PADDING, MENU_ITEM_VERTICAL_PADDING, MENU_VERTICAL_PADDING,
+};
 
 use crate::sftp_manager::browser::SftpBrowserAction;
 use crate::sftp_manager::types::EntryReference;
@@ -102,28 +104,25 @@ fn render_menu_item(
     } else {
         theme.disabled_ui_text_color()
     };
-    let hover_bg = theme.surface_3();
-    let default_bg = theme.surface_2();
+    // The shared app menu's hover tone, on the menu box's own surface.
+    let hover_bg = theme.dark_overlay();
     let ui_font = appearance.ui_font_family();
     let ui_font_size = appearance.ui_font_size();
     let label_owned = label.to_string();
 
     let item_el = Hoverable::new(mouse_state, move |state| {
-        let bg = if enabled && (state.is_hovered() || state.is_clicked()) {
-            hover_bg
-        } else {
-            default_bg
-        };
         let text_el = Text::new_inline(label_owned.clone(), ui_font, ui_font_size)
             .with_color(text_color.into())
             .finish();
-        Container::new(text_el)
-            .with_background(bg)
-            .with_padding_left(12.0)
-            .with_padding_right(12.0)
-            .with_padding_top(6.0)
-            .with_padding_bottom(6.0)
-            .finish()
+        let mut item = Container::new(text_el)
+            .with_padding_left(MENU_ITEM_HORIZONTAL_PADDING)
+            .with_padding_right(MENU_ITEM_HORIZONTAL_PADDING)
+            .with_padding_top(MENU_ITEM_VERTICAL_PADDING)
+            .with_padding_bottom(MENU_ITEM_VERTICAL_PADDING);
+        if enabled && (state.is_hovered() || state.is_clicked()) {
+            item = item.with_background(hover_bg);
+        }
+        item.finish()
     })
     .with_cursor(if enabled {
         Cursor::PointingHand
@@ -249,12 +248,12 @@ pub fn render_context_menu(
     let menu_inner = ConstrainedBox::new(
         Container::new(col.finish())
             .with_background(theme.surface_2())
-            .with_border(Border::all(1.0).with_border_color(theme.surface_3().into()))
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
-            .with_uniform_padding(4.0)
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(MENU_CORNER_RADIUS)))
+            .with_vertical_padding(MENU_VERTICAL_PADDING)
+            .with_drop_shadow(menu_drop_shadow())
             .finish(),
     )
-    .with_width(CONTEXT_MENU_WIDTH)
+    .with_width(MENU_WIDTH)
     .finish();
 
     Dismiss::new(menu_inner)
