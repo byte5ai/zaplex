@@ -2,6 +2,10 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
+## [1.9.14] — 2026-12-01
+
+- Cockpit-Palette übersetzt: Eintragsarten für Screenreader (Konto, Agent-Session, Host, Projekt, GitHub-Workflow), „Lokaler Host“/„Verbundener Host“ und die Host-Bezeichnung ruhender Sessions (#813).
+
 ## [1.9.13] — 2026-12-01
 
 - SFTP-Kontextmenü sieht aus wie das gemeinsame App-Menü: gleiche Breite, Abstände, Hover-Fläche, Eckenradius und Schatten (#813).

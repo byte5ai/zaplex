@@ -122,6 +122,12 @@ cockpit-flow-pr-review = PR reviewen (freieste)
 cockpit-flow-triage = Issue triagieren (freieste)
 # GitHub-Flow-Dialog (Analyse, Prüfung, Bestätigung)
 cockpit-github-flow-title-default = GitHub-Workflow
+cockpit-palette-kind-account = Konto
+cockpit-palette-kind-session = Agent-Session
+cockpit-palette-kind-host = Host
+cockpit-palette-kind-project = Projekt
+cockpit-palette-host-local = Lokaler Host
+cockpit-palette-host-connected = Verbundener Host
 cockpit-github-flow-title-quick-issue = GitHub-Issue entwerfen
 cockpit-github-flow-title-pr-review = GitHub-Pull-Request reviewen
 cockpit-github-flow-title-triage = GitHub-Issue triagieren

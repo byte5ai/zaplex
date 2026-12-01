@@ -95,11 +95,11 @@ impl CockpitPaletteRecord {
 
     pub fn accessibility_label(&self) -> String {
         let kind = match self.kind {
-            CockpitPaletteKind::Account => "Account",
-            CockpitPaletteKind::Session => "Agent session",
-            CockpitPaletteKind::Host => "Host",
-            CockpitPaletteKind::Project => "Project",
-            CockpitPaletteKind::GitHubFlow => "GitHub workflow",
+            CockpitPaletteKind::Account => crate::t!("cockpit-palette-kind-account"),
+            CockpitPaletteKind::Session => crate::t!("cockpit-palette-kind-session"),
+            CockpitPaletteKind::Host => crate::t!("cockpit-palette-kind-host"),
+            CockpitPaletteKind::Project => crate::t!("cockpit-palette-kind-project"),
+            CockpitPaletteKind::GitHubFlow => crate::t!("cockpit-github-flow-title-default"),
         };
         if self.secondary.is_empty() {
             format!("{kind}: {}", self.primary)
@@ -122,7 +122,7 @@ fn leaf_label(path: &str) -> String {
         .next()
         .map(str::to_string)
         .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| "Project".to_string())
+        .unwrap_or_else(|| crate::t!("cockpit-palette-kind-project"))
 }
 
 fn session_primary(session: &SessionSnapshot) -> String {
@@ -291,9 +291,9 @@ pub fn build_palette_index(
             kind: CockpitPaletteKind::Host,
             primary: host.host.clone(),
             secondary: if host.is_local {
-                "Local host".to_string()
+                crate::t!("cockpit-palette-host-local")
             } else {
-                "Connected host".to_string()
+                crate::t!("cockpit-palette-host-connected")
             },
             search_text: format!("host {}", host.host),
             waiting: host.needs_me > 0,
@@ -362,7 +362,7 @@ pub fn build_palette_index(
             if live_session_keys.insert(key) {
                 records.push(session_record(
                     session,
-                    "Local",
+                    &crate::t!("cockpit-spawn-card-host-local"),
                     None,
                     true,
                     Some(&usage.account.label),

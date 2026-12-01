@@ -4127,6 +4127,12 @@ cockpit-flow-pr-review = Review a PR (freest)
 cockpit-flow-triage = Triage an issue (freest)
 # GitHub flow dialog (analysis, review, confirmation)
 cockpit-github-flow-title-default = GitHub workflow
+cockpit-palette-kind-account = Account
+cockpit-palette-kind-session = Agent session
+cockpit-palette-kind-host = Host
+cockpit-palette-kind-project = Project
+cockpit-palette-host-local = Local host
+cockpit-palette-host-connected = Connected host
 cockpit-github-flow-title-quick-issue = Draft GitHub issue
 cockpit-github-flow-title-pr-review = Review GitHub pull request
 cockpit-github-flow-title-triage = Triage GitHub issue
