@@ -137,6 +137,7 @@ fn case_insensitive_exact_label_outranks_a_waiting_prefix_match() {
 
 #[test]
 fn accessibility_and_keyboard_action_use_the_same_target() {
+    crate::i18n::init(Some("en"));
     let results = search_records(
         vec![record("stable", "Waiting PR", "waiting pr", true)],
         "waiting",
