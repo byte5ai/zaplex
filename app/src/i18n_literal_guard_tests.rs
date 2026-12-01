@@ -71,6 +71,17 @@ const PANEL_ALLOWED: &[&str] = &[
     "git",
 ];
 
+/// Palette: provider product names and the fixed English search prefixes
+/// (`host …`, `project …`, `github …`) that typed queries match against.
+const PALETTE_ALLOWED: &[&str] = &[
+    "claude",
+    "codex",
+    "antigravity",
+    "host",
+    "project",
+    "github",
+];
+
 #[derive(Debug)]
 struct Literal {
     line: usize,
@@ -309,6 +320,11 @@ fn cockpit_and_connections_sources_have_no_hard_coded_english_ui_literals() {
             "app/src/cockpit/github_flow_dialog.rs",
             include_str!("cockpit/github_flow_dialog.rs"),
             &[],
+        ),
+        (
+            "app/src/cockpit/palette.rs",
+            include_str!("cockpit/palette.rs"),
+            PALETTE_ALLOWED,
         ),
     ];
     let findings: Vec<_> = sources
