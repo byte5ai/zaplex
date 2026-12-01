@@ -1757,7 +1757,7 @@ impl CockpitPanel {
                                 pkey,
                                 project_expanded,
                                 |key| self.expanded_sessions.get(key).copied().unwrap_or(true),
-                                &is_focused,
+                                is_focused,
                             )
                         })
                         .collect()
