@@ -2,149 +2,23 @@
 
 This document records key changes: the Zap/Warp release history inherited before the zaplex fork (translated from the original Chinese), followed by zaplex's own work on top of it. Only functional commits are listed; internal dev/stable rolling tags are omitted.
 
-## [1.9.18] — 2026-12-01
-
-- Test der Befehlspalette lädt die Sprache selbst, seit die Cockpit-Palette übersetzt ist (ci-batch).
-
-## [1.9.17] — 2026-12-01
-
-- Interne Bereinigung: drei clippy-Funde aus den UI-Änderungen behoben (ci-batch).
-
-## [1.9.16] — 2026-12-01
-
-- Sicherheit: hpke auf 0.15.2 aktualisiert; damit kommt curve25519-dalek 5.1.0, das die Lücke RUSTSEC-2026-0620 schließt.
-
-## [1.9.15] — 2026-12-01
-
-- SFTP-Dialoge haben die Fläche, den Rand, den Eckenradius und den Schatten des gemeinsamen Dialograhmens; die kompakten Abstände für schmale Dateibereiche bleiben (#813).
-
-## [1.9.14] — 2026-12-01
-
-- Cockpit-Palette übersetzt: Eintragsarten für Screenreader (Konto, Agent-Session, Host, Projekt, GitHub-Workflow), „Lokaler Host“/„Verbundener Host“ und die Host-Bezeichnung ruhender Sessions (#813).
-
-## [1.9.13] — 2026-12-01
-
-- SFTP-Kontextmenü sieht aus wie das gemeinsame App-Menü: gleiche Breite, Abstände, Hover-Fläche, Eckenradius und Schatten (#813).
-
-## [1.9.12] — 2026-12-01
-
-- Kontextmenü im Verbindungen-Panel ist jetzt das gemeinsame App-Menü (wie in Server-Dateien): gleiche Optik mit Schatten, Löschen in Rot, Bedienung mit ↑/↓, Enter und Esc über das Menü selbst (#813).
-
-## [1.9.11] — 2026-12-01
-
-- Cloud-Sync-Bestätigungen (Konflikt, Herunterladen, Hochladen) im gemeinsamen Dialograhmen mit Schließen-Kreuz, Abbrechen links und Bestätigen rechts; Hochladen erzwingen ist als destruktiv markiert (#813).
-
-## [1.9.10] — 2026-11-30
-
-- GitHub-Workflows (Issue entwerfen, Issue triagieren, Pull Request reviewen) sind übersetzt: Dialog, Bestätigungen, Fortschritts- und Fehlermeldungen; der Dialog nutzt den gemeinsamen Dialograhmen mit Schließen-Kreuz, Abbrechen links und Bestätigen rechts (#813).
-
-## [1.9.9] — 2026-11-30
-
-- Dialog „Änderungen verwerfen“ im gemeinsamen Dialograhmen; die Option „Änderungen stashen“ sitzt links in der Knopfleiste, Abbrechen und Verwerfen rechts (#813).
-
-## [1.9.8] — 2026-11-30
-
-- Git-Dialog (Commit, Push, Pull Request) im gemeinsamen Dialograhmen: Kopf mit Schließen, Knopfleiste mit Abbrechen links und Bestätigen rechts, gemeinsamer Hintergrund; ein Klick daneben verwirft die Commit-Nachricht nicht (#813).
-
-## [1.9.7] — 2026-11-30
-
-- SFTP-Dialoge ordnen die Knöpfe wie alle anderen Dialoge: Abbrechen bzw. Überspringen links, die bestätigende Aktion rechts (#813).
-
-## [1.9.6] — 2026-11-30
-
-- Gemeinsamer Dialograhmen auch für die MCP-Löschbestätigung und die Cockpit-Dialoge „Session umbenennen“ und „Aufräumen“; ein Klick neben den Umbenennen-Dialog verwirft die Eingabe nicht mehr (#813).
-
-## [1.9.5] — 2026-11-29
-
-- Einheitliche Bestätigungsdialoge: Angeheftetes Tab schließen, Zurückspulen, Unterhaltung löschen, Agent beenden/alle anhalten und Tab-Konfiguration entfernen nutzen den gemeinsamen Dialograhmen (Abbrechen links, Bestätigen rechts, destruktive Aktionen rot, Esc/Enter); die Texte zum Löschen einer Unterhaltung und Entfernen einer Tab-Konfiguration sind übersetzt (#813).
-
-## [1.9.4] — 2026-11-29
-
-- Bestätigungen im Verbindungen-Panel (Host/Ordner löschen, Session beenden): Esc bricht ab, Enter bestätigt; der Dialograhmen hat jetzt eine gemeinsame Knopfleiste (Abbrechen links, Bestätigen rechts, destruktive Aktionen rot) für die folgenden Dialoge (#813).
-
-## [1.9.3] — 2026-11-29
-
-- Einheitliche Zeilen-Hervorhebung in der Sidebar: KI-Sessions, KI-Konten, Verbindungen, Server-Dateien, Skills und Agent-Unterhaltungen nutzen dieselbe Hover- und Auswahlfläche wie Dateibaum und Suche (#813).
-
-## [1.9.2] — 2026-11-29
-
-- Server-Dateien: Einträge, Pfadfeld und Kontextmenü folgen der eingestellten UI-Schriftgröße statt fester 14 px, wie die übrigen Sidebar-Ansichten (#813).
-
-## [1.9.1] — 2026-11-29
-
-- Toolbelt in drei Gruppen mit feiner Trennlinie: Agenten (KI-Sessions, KI-Konten, Agent-Unterhaltungen), Remote (Verbindungen, Server-Dateien), Lokal (Projekt, Suche, Skills). KI-Sessions zeigen das Agent-Symbol, der Projekt-Explorer das Code-Symbol, damit nur Server-Dateien einen Ordner tragen (#814).
-
-## [1.9.0] — 2026-11-29
-
-- KI-Konten per Tastatur: ↓ führt vom Knopf „Alle Konten“ in die Kontokarten, ↑/↓ wechseln die Karte, Enter/Leertaste öffnet das Konto, ↑ auf der ersten Karte führt zurück zum Knopf (#814).
-
-## [1.8.0] — 2026-11-29
-
-- „Offene Punkte“ per Tastatur: ↑/↓ wählen einen wartenden Agenten, Enter springt zu ihm; die Auswahl beginnt beim ersten Eintrag (#814).
-
-## [1.7.0] — 2026-11-29
-
-- Cockpit-Baum per Tastatur: ↑/↓ bewegen die Auswahl, ← klappt eine Gruppe zu oder springt zur übergeordneten Zeile, → klappt auf oder springt zum ersten Eintrag, Enter/Leertaste öffnet den Agenten bzw. klappt die Gruppe um (#814).
-
-## [1.6.0] — 2026-11-29
-
-- Verbindungen-Panel per Tastatur: F2 benennt einen Ordner um oder öffnet den Server-Editor, Entf bzw. ⌘⌫ löscht mit Bestätigung (auf einer Session-Zeile: Session beenden), Umschalt-F10 öffnet das Kontextmenü, das sich mit ↑/↓, Enter und Esc bedienen lässt (#814).
-
-## [1.5.1] — 2026-11-29
-
-- Einstellungen: Die Seite „Zaplexify“ heißt jetzt „Shell & SSH“ und bündelt alle SSH-Schalter (tmux-Wrapper, Legacy-Wrapper, automatische Erkennung), die vorher verstreut unter „Features“ lagen (#814).
-
-## [1.5.0] — 2026-11-29
-
-- Neue Tastenkürzel: ⌃⌘N öffnet „Neuer Agent…“, ⌃⌘J springt von überall zur nächsten wartenden Session (unter Linux/Windows Strg-Umschalt-N/J); der Tooltip des Wartesignals nennt sie und das Kürzel für „Offene Punkte“. Die Hover-Hervorhebung der Sidebar-Icons sitzt jetzt immer auf dem richtigen Icon (#814).
-
-## [1.4.5] — 2026-11-29
-
-- Ruhigere Terminal-Panes: Das Fokus-Dreieck erscheint nur noch in geteilten Tabs, wo es zeigt, welches Terminal Tab-Befehle erhält; der Block „Neue Terminal-Session“ erscheint nur in den ersten drei Sessions; der Hinweis unter der Eingabe heißt „neue Agent-Unterhaltung“ statt „neue /agent-Unterhaltung“ (#814).
-
-## [1.4.4] — 2026-11-29
-
-- Einheitliche deutsche Texte: Dialog und Meldungen zum Beenden und Anhalten von Agenten, rund 20 Meldungen in Remote-, Review- und Bearbeitungsabläufen, die Beschriftungen der Eingabeleiste und der Titelleisten-Konfiguration sind übersetzt; durchgehend „dich“, „Agenten“ und „Workflows“ (#813).
-
-## [1.4.3] — 2026-11-29
-
-- Farben mit eindeutiger Bedeutung: Der Agent-Modus in der Eingabe ist magenta statt amber, Transfer-Warnungen nutzen nicht mehr die Wartefarbe, ein Tastenkonflikt wird rot statt amber umrandet, die Claude-Markierung ist lehmfarben statt rot neben dem 85-%-Balken, und „Strg-C erneut zum Beenden“ ist neutral statt rot (#810).
-
-## [1.4.2] — 2026-11-29
-
-- Cloud-Sync nur noch über GitHub Gist: Das aus dem Zap-Fork geerbte Gitee-Backend und die Plattformauswahl entfallen; ein gespeichertes Gitee fällt auf GitHub zurück (#831).
-
-## [1.4.1] — 2026-11-29
-
-- Warp-Reste entfernt: Das Eingabefeld zeigt einen festen Hinweis „Befehl eingeben oder Agent fragen…“ statt 20 wechselnder Warp-Beispiele (Vercel, BigQuery …); das Warp-Maskottchen „Oz“ ist überall durch ein neutrales Agenten-Symbol ersetzt; der `/init`-Hinweis ist übersetzt; der Credits-Block unter Einstellungen → Agenten → Profile entfällt (#812).
-
-## [1.4.0] — 2026-11-29
-
-- „Host hinzufügen“ hat ein Suchfeld: Es filtert die Vorschläge, und `user@host[:port]` legt den Host direkt an (auch mit Enter). „Tailscale-Geräte anzeigen“ listet die Geräte des Tailnets mit Online-Status, statt alle sofort zu übernehmen; online-Geräte lassen sich zusammen mit Einträgen aus `~/.ssh/config` ankreuzen und gesammelt hinzufügen (#815).
-
-## [1.3.2] — 2026-11-29
-
-- Das von Warp geerbte Benachrichtigungszentrum ist ausgebaut: kein Inbox-Button und keine Toasts pro Agent-Ereignis mehr, die Einstellungen dafür, die Onboarding-Karte und der Inbox-Schritt im Onboarding entfallen. Der Plugin-Chip in der Agenten-Fußzeile heißt „Live-Status aktivieren“, denn das Plugin liefert den Live-Status der Agenten (#804).
-
-## [1.3.1] — 2026-11-28
-
-- Sicherheitsmeldung behoben: `url` auf 2.5.9 gegen den Stack-Overflow in `Url::origin()` bei verschachtelten `blob:`-URLs (RUSTSEC-2026-0592).
-
-## [1.3.0] — 2026-11-28
-
-- „Host hinzufügen“ öffnet ein schwebendes Popover unter dem „+“ statt eines Blocks, der die Hostliste verschiebt: Einträge aus `~/.ssh/config` lassen sich ankreuzen und gesammelt übernehmen, Name und `user@host:port` stehen lesbar in zwei Zeilen, bereits vorhandene Hosts sind eingeklappt, Git-Dienste wie `git@github.com` sind markiert, und der Pfad erscheint als `~/.ssh/config` (#815).
-
-## [1.2.73] — 2026-11-28
-
-- Titelleiste: Das Wartesignal ist der gezeichnete pulsierende Amber-Punkt mit Anzahl wie im Sessionbaum statt des Textzeichens ◉; die Konten-Übersicht schreibt „1 wartet auf dich“ ohne Handsymbol (#811). Ein bereitliegendes Update erscheint als Pill in der Akzentfarbe, auch ohne Avatar in der Titelleiste (#805).
-
-## [1.2.72] — 2026-11-28
-
-- Angeheftete Tabs fragen beim Schließen mit einem eigenen, übersetzten Dialog nach statt mit dem englischen Warp-Text über eine geteilte Session; die wirkungslose „Nicht mehr anzeigen“-Box entfällt (#806). Im Dateimanager ist beim Löschen „Abbrechen“ und bei Upload-/Download-Konflikten „Überspringen“ die Enter-Aktion, ein versehentliches Enter löscht oder überschreibt nichts mehr auf dem Server (#809).
-
-## [1.2.71] — 2026-11-28
-
-- Icon-Buttons mit Tooltip verschieben beim Überfahren nicht mehr das Layout: Das „+“ in der Verbindungen-Sidebar ließ die Hostliste um 6 px springen, weil der Tooltip-Stack nur im Hover-Zustand die Mindestgröße des Slots übernahm (#808).
+## [1.3.0] — 2026-12-02
+
+- Wartesignal: Der pulsierende Amber-Punkt ersetzt das Handsymbol im Sessionbaum, in der Titelleiste (mit Anzahl) und in der Konten-Übersicht („1 wartet auf dich“) (#811). Ein bereitliegendes Update erscheint als Pill in der Akzentfarbe, auch ohne Avatar in der Titelleiste (#805).
+- Benachrichtigungszentrum aus Warp ausgebaut: kein Inbox-Button, keine Toasts pro Agent-Ereignis, die zugehörigen Einstellungen und Onboarding-Schritte entfallen; Wartendes sammelt sich in „Offene Punkte“ (#804).
+- „Host hinzufügen“ ist ein schwebendes Popover mit Suchfeld: Einträge aus `~/.ssh/config` und Tailscale-Geräte lassen sich ankreuzen und gesammelt übernehmen, `user@host[:port]` legt einen Host direkt an, vorhandene Hosts und Git-Dienste sind gekennzeichnet (#815).
+- Tastaturbedienung: ⌃⌘N öffnet „Neuer Agent…“, ⌃⌘J springt zur nächsten wartenden Session (Linux/Windows Strg-Umschalt-N/J). Cockpit-Baum (↑/↓, ←/→, Enter), „Offene Punkte“ (↑/↓, Enter), KI-Konten (↑/↓, Enter) und Verbindungen (F2 umbenennen, Entf/⌘⌫ löschen, Umschalt-F10 Kontextmenü) lassen sich ohne Maus bedienen (#814).
+- Toolbelt in drei Gruppen (Agenten, Remote, Lokal) mit eindeutigen Symbolen; Hover-Hervorhebung sitzt immer auf dem richtigen Icon (#814).
+- Einstellungen: Die Seite „Zaplexify“ heißt „Shell & SSH“ und bündelt alle SSH-Schalter (#814).
+- Ruhigere Terminal-Panes: Das Fokus-Dreieck erscheint nur in geteilten Tabs, der Block „Neue Terminal-Session“ nur in den ersten drei Sessions (#814).
+- Ein Dialograhmen für alle Bestätigungen und Formulare (Tab schließen, Zurückspulen, Unterhaltung löschen, Agent beenden, Tab-Konfiguration, Verbindungen, MCP, Cockpit umbenennen/aufräumen, Git, Änderungen verwerfen, GitHub-Workflows, Cloud-Sync, SFTP): Abbrechen links, Bestätigen rechts, destruktive Aktionen rot, Esc bricht ab, Enter bestätigt; bei Löschen und Überschreiben auf Remote ist nicht mehr die zerstörende Aktion die Enter-Taste (#806, #809, #813).
+- Kontextmenüs: Verbindungen nutzt das gemeinsame App-Menü, SFTP hat dessen Optik (#813).
+- Einheitliche Sidebar: eine Hover- und Auswahlfläche in allen Ansichten; Server-Dateien folgen der UI-Schriftgröße (#813).
+- Farben mit eindeutiger Bedeutung: Amber nur für „wartet“, Rot nur ab 85 % Auslastung und für Fehler; Agent-Modus magenta, Claude-Markierung lehmfarben (#810).
+- Texte: Guardrail-Dialoge, rund 20 Meldungen, Eingabeleiste, Titelleisten-Konfiguration, GitHub-Workflows und Cockpit-Palette übersetzt; durchgehend „du“, „Agenten“, „Workflows“; Warp-Reste (Beispiel-Prompts, Oz-Maskottchen, Credits-Block) entfernt (#812, #813).
+- Cloud-Sync nur noch über GitHub Gist; das geerbte Gitee-Backend entfällt (#831).
+- Icon-Buttons mit Tooltip verschieben beim Überfahren nicht mehr das Layout (#808).
+- Sicherheit: `url` 2.5.9 (RUSTSEC-2026-0592) und `hpke` 0.15.2 mit `curve25519-dalek` 5.1.0 (RUSTSEC-2026-0620).
 
 ## [1.2.70] — 2026-11-18
 
