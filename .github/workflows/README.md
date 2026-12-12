@@ -11,7 +11,13 @@ hashgeprüftes natives Binary statt einer nur unter Linux ausführbaren Docker-A
 
 Ausschließlich der ausgelieferte Linux-Daemon, Linux-/OpenSSH-Systemtests und
 die optionale Linux-Coverage-Projektion laufen auf kostenlosen GitHub-hosted
-Linux-Runnern. Es gibt keine voreingestellte Blacksmith-Zuordnung.
+Linux-Runnern. Es gibt keine voreingestellte Blacksmith-Zuordnung. Die leichten
+PR- und Tag-Prüfungen (`no-new-cjk`, `ci-lint`, `release-tag-guard`) laufen
+ebenfalls auf `macrunner` und tragen dafür sichtbare `allow-CI008`-Kommentare.
+
+Batch-, Dispatch- und aufgerufene Workflows (`workflow_call`) brechen laufende
+Läufe nie ab (`cancel-in-progress: false`); ein neuer Lauf wartet. Nur
+PR-Workflows brechen einen älteren Lauf desselben PRs ab.
 
 ## Gezielte native Layoutprüfung
 

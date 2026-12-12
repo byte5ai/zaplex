@@ -81,6 +81,7 @@ jobs:
           name: gui-completion-${{ github.run_id }}-${{ github.run_attempt }}
           path: gui-completion.json
           if-no-files-found: error
+          retention-days: 14
 
       - name: Preserve diagnostic scope
         if: inputs.diagnostic
@@ -89,6 +90,7 @@ jobs:
           name: gui-diagnosis-${{ github.run_id }}
           path: gui-diagnosis.json
           if-no-files-found: error
+          retention-days: 14
 
   # Per-run Linux SSH target; reached by the explore job through a public TCP relay.
   remote_target:

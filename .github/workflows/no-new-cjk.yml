@@ -25,6 +25,7 @@ jobs:
   no-new-cjk:
     name: no-new-cjk
     # ci-lint: allow-CI006  Approval for external contributors; ephemeral VM per job
+    # ci-lint: allow-CI008  leichter Check (<15 min) auf macrunner; Repo-Policy script/ci-runner-policy-tests
     runs-on: macrunner
     # Recent p90 is below one minute; five minutes leaves ample startup margin.
     timeout-minutes: 5

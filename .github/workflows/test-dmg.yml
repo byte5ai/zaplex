@@ -56,7 +56,8 @@ permissions:
 
 concurrency:
   group: test-dmg-${{ github.ref }}
-  cancel-in-progress: true
+  # Dispatch-/Batch-Kette (nur workflow_call/workflow_dispatch): laufende Läufe nie abbrechen, ein neuer wartet (ci-standard, Kostenregel 5).
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
