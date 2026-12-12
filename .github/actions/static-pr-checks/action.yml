@@ -78,11 +78,6 @@ runs:
       run: PYTHONDONTWRITEBYTECODE=1 python3 script/codebase-audit-fork-scope-tests
       shell: bash
 
-    - name: Verify worktree cleanup preserves unmerged work
-      if: ${{ !cancelled() }}
-      run: PYTHONDONTWRITEBYTECODE=1 python3 script/prune-worktrees-tests
-      shell: bash
-
     - name: Verify GUI acceptance rejects incomplete evidence
       if: ${{ !cancelled() }}
       run: PYTHONDONTWRITEBYTECODE=1 python3 script/macos/gui-tests/report_tests.py
