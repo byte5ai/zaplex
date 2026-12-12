@@ -15,8 +15,7 @@ name: ci-lint
 # Team-Repos, die blockieren wollen, haengen --enforce an den Aufruf an.
 #
 # zaplex: Vorlage templates/ci-lint-standalone.yml und script/ci-lint aus
-# byte5ai/engineering-standards v1.14.0 (Tier solo, oeffentlich); einzige
-# Abweichung von der Vorlage ist der Runner (siehe Job).
+# byte5ai/engineering-standards v1.14.0, unveraendert (Tier solo, oeffentlich).
 
 on:
   pull_request:
@@ -34,11 +33,8 @@ concurrency:
 jobs:
   ci-lint:
     name: ci-lint
-    # zaplex: Repo-Policy (script/ci-runner-policy-tests) haelt allgemeine Jobs
-    # auf macrunner; ci-lint ist reines Bash 3.2 und laeuft dort unveraendert.
-    # ci-lint: allow-CI006  Approval for external contributors; ephemeral VM per job
-    # ci-lint: allow-CI008  leichter Check (<15 min) auf macrunner; Repo-Policy script/ci-runner-policy-tests
-    runs-on: macrunner
+    # Oeffentliches Repo: GitHub-hosted Runner sind kostenlos.
+    runs-on: ubuntu-24.04
     # Haengeschutz: der Lauf dauert Sekunden.
     timeout-minutes: 5
     steps:

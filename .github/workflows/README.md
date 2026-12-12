@@ -9,11 +9,12 @@ nicht um dieselben CPU-Kerne konkurrieren. Python 3.12 ist ausdrücklich gewähl
 Die Abhängigkeitsprüfung verwendet das unveränderte cargo-deny 0.20.2 als
 hashgeprüftes natives Binary statt einer nur unter Linux ausführbaren Docker-Action.
 
-Ausschließlich der ausgelieferte Linux-Daemon, Linux-/OpenSSH-Systemtests und
-die optionale Linux-Coverage-Projektion laufen auf kostenlosen GitHub-hosted
-Linux-Runnern. Es gibt keine voreingestellte Blacksmith-Zuordnung. Die leichten
-PR- und Tag-Prüfungen (`no-new-cjk`, `ci-lint`, `release-tag-guard`) laufen
-ebenfalls auf `macrunner` und tragen dafür sichtbare `allow-CI008`-Kommentare.
+Der ausgelieferte Linux-Daemon, Linux-/OpenSSH-Systemtests, die optionale
+Linux-Coverage-Projektion, `issue-progress` und die leichten Prüfungen ohne
+macOS-Bezug (`no-new-cjk`, `ci-lint`, `release-tag-guard`) laufen auf kostenlosen
+GitHub-hosted Linux-Runnern; die leichten Prüfungen auf `ubuntu-24.04`. Die
+Zuordnung erzwingt `script/ci-runner-policy-tests`. Es gibt keine voreingestellte
+Blacksmith-Zuordnung.
 
 Batch-, Dispatch- und aufgerufene Workflows (`workflow_call`) brechen laufende
 Läufe nie ab (`cancel-in-progress: false`); ein neuer Lauf wartet. Nur

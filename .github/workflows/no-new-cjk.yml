@@ -24,9 +24,9 @@ permissions:
 jobs:
   no-new-cjk:
     name: no-new-cjk
-    # ci-lint: allow-CI006  Approval for external contributors; ephemeral VM per job
-    # ci-lint: allow-CI008  leichter Check (<15 min) auf macrunner; Repo-Policy script/ci-runner-policy-tests
-    runs-on: macrunner
+    # Light Linux check in a public repo: free GitHub-hosted runner with a pinned
+    # image (ci-standard, runner policy). Needs nothing macOS-specific.
+    runs-on: ubuntu-24.04
     # Recent p90 is below one minute; five minutes leaves ample startup margin.
     timeout-minutes: 5
     steps:
