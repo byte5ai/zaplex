@@ -1,6 +1,7 @@
 name: Legacy SSH Issue (no subshell bootstrap)
 description: "(Legacy) The shell does not bootstrap as a subshell over SSH in zaplex."
-labels: ["bug", "area:ssh"]
+type: Bug
+labels: ["area:ssh"]
 body:
   - type: markdown
     attributes:
