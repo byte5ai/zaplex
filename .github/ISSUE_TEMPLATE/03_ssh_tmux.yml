@@ -1,6 +1,7 @@
 name: SSH Zaplexify (tmux) Issue
 description: "SSH Zaplexification with tmux fails in zaplex. Use this template for that specific scenario."
-labels: ["bug", "area:ssh"]
+type: Bug
+labels: ["area:ssh"]
 body:
   - type: markdown
     attributes:

@@ -81,6 +81,26 @@ Feature requests are the path that goes through the spec flow: a maintainer appl
 
 Automated triage may add informational labels (`area:*`, `repro:*`, etc.). Those do not affect readiness.
 
+## Issues
+
+Jedes Issue hat einen **Type** (Bug, Feature oder Task), offene Issues haben
+genau einen **Progress**-Wert, optional eine **Priority** (Urgent, High,
+Medium, Low) und beliebig viele Tags (Labels).
+
+- Bug: verhält sich anders als vorgesehen, auch Regressionen.
+  Feature: ändert, was das Produkt kann. Task: alles andere.
+- Progress: Needs triage (von außen, noch nicht gesichtet), Accepted,
+  Needs info (wartet auf die meldende Person), In progress,
+  Needs maintainer (wartet auf Entscheidung oder Freigabe), Blocked (extern).
+- Wer Needs info, Needs maintainer oder Blocked setzt, schreibt in einem
+  Kommentar, was fehlt.
+- Blockiert durch ein anderes Issue: Abhängigkeit „blocked by“ setzen.
+- Abgelehnt wird durch Schließen als „Not planned“ oder „Duplicate“, mit
+  Kommentar.
+- Feldwerte per API nur mit `POST …/issue-field-values` setzen, nie mit `PUT`.
+
+Details: engineering-standards, `skills/repo-setup/reference/issues.md`.
+
 ## Opening a Spec PR
 
 Issues labeled `ready-to-spec` need a spec before code can begin. A spec consists of two short documents committed under [`specs/GH<issue-number>/`](specs/):
