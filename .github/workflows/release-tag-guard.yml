@@ -33,6 +33,7 @@ permissions:
 jobs:
   validate:
     name: validate-tag-on-main
+    # ci-lint: allow-CI008  leichter Check (<15 min) auf macrunner; Repo-Policy script/ci-runner-policy-tests
     runs-on: macrunner
     # No historical runs exist yet; this deterministic Git-only check is capped conservatively.
     timeout-minutes: 5
