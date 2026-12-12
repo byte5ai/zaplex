@@ -33,8 +33,9 @@ permissions:
 jobs:
   validate:
     name: validate-tag-on-main
-    # ci-lint: allow-CI008  leichter Check (<15 min) auf macrunner; Repo-Policy script/ci-runner-policy-tests
-    runs-on: macrunner
+    # Git/Python-only check in a public repo: free GitHub-hosted runner with a
+    # pinned image (ci-standard, runner policy; same as the solo template).
+    runs-on: ubuntu-24.04
     # No historical runs exist yet; this deterministic Git-only check is capped conservatively.
     timeout-minutes: 5
     steps:

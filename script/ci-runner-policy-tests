@@ -11,6 +11,11 @@ LINUX_JOBS = {
     # Synced from engineering-standards; any outsider can trigger it by opening
     # an issue, so it stays on a GitHub-hosted runner, never on macrunner.
     ("issue-progress.yml", "progress"),
+    # Light checks without macOS needs run free on GitHub-hosted Linux in this
+    # public repo (engineering-standards runner policy).
+    ("ci-lint.yml", "ci-lint"),
+    ("no-new-cjk.yml", "no-new-cjk"),
+    ("release-tag-guard.yml", "validate"),
     ("live-sftp-safety.yml", "live_sftp_safety"),
     ("test-dispatch.yml", "test_linux"),
     ("test-dmg.yml", "build_remote_server"),
@@ -20,7 +25,7 @@ LINUX_JOBS = {
 
 
 def validate(text, filename):
-    for match in re.finditer(r"(?ms)^  ([a-zA-Z0-9_]+):\n(.*?)(?=^  [a-zA-Z0-9_]+:|\Z)", text):
+    for match in re.finditer(r"(?ms)^  ([a-zA-Z0-9_-]+):\n(.*?)(?=^  [a-zA-Z0-9_-]+:|\Z)", text):
         job, body = match.groups()
         runner = re.search(r"(?m)^    runs-on: (.+)$", body)
         if runner is None:
