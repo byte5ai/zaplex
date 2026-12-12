@@ -83,3 +83,7 @@ official-website/
 docs/openwarp-cloud-removal-plan.md
 .omx/
 .tmp/
+
+# Lokale Agent-Anweisungen, nie eingecheckt (engineering-standards, Tier solo)
+AGENTS.md
+CLAUDE.md
